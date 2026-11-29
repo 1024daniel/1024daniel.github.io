@@ -41,6 +41,7 @@ proxy-groups:
   empty-fallback: REJECT
 - name: AI纯净出口
   type: fallback
+  empty-fallback: REJECT
   url: https://cp.cloudflare.com/generate_204
   interval: 180
   timeout: 5000
@@ -51,6 +52,7 @@ proxy-groups:
   - 节点选择
 - name: 服务纯净出口
   type: fallback
+  empty-fallback: REJECT
   url: https://cp.cloudflare.com/generate_204
   interval: 180
   timeout: 5000

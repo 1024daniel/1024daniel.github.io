@@ -63,6 +63,7 @@ common:
     # 仅供 ai-clean-ip-domains 的业务连接与 DNS 使用。私有模式把 Lightsail 插在节点选择之前并自动关闭 lazy。
     - name: AI纯净出口
       type: fallback
+      empty-fallback: REJECT
       proxies: [节点选择]
       interval: 180
       timeout: 5000
@@ -72,6 +73,7 @@ common:
     # 探测只判断连通性，不能识别翻译服务的限流或 IP 风控。
     - name: 服务纯净出口
       type: fallback
+      empty-fallback: REJECT
       proxies: [节点选择]
       interval: 180
       timeout: 5000
