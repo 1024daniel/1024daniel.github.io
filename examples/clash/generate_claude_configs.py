@@ -169,6 +169,15 @@ def local_services(source, config=None):
     return rules, prefixes
 
 
+def validate_clean_ip_dns(dns_policy, policy_key, group_name, message):
+    resolvers = dns_policy.get(policy_key)
+    if (not isinstance(resolvers, list) or not resolvers
+        or any(not isinstance(resolver, str) or resolver.partition("#")[2].split("&")[0] != group_name
+               or not {"disable-ipv6=true", "disable-qtype-65=true"}.issubset(resolver.partition("#")[2].split("&"))
+               for resolver in resolvers)):
+        raise ConfigError(message)
+
+
 def validate_config(config, name):
     for key in ("dns", "sniffer", "proxy-providers", "rule-providers"):
         if not isinstance(config.get(key), dict):
@@ -204,6 +213,13 @@ def validate_config(config, name):
     dns_policy = config["dns"].get("nameserver-policy", {})
     if not isinstance(dns_policy, dict):
         raise ConfigError(f"{name}: dns.nameserver-policy 必须是映射")
+    if "AI纯净出口" in names:
+        validate_clean_ip_dns(
+            dns_policy,
+            "rule-set:ai-clean-ip-domains",
+            "AI纯净出口",
+            f"{name}: AI 域名 DNS 必须经 AI纯净出口组并过滤 AAAA / HTTPS",
+        )
     if ("service-clean-ip-domains" in config["rule-providers"] or "服务纯净出口" in names
         or "rule-set:service-clean-ip-domains" in dns_policy
         or any("service-clean-ip-domains" in rule for rule in rules)):
@@ -225,12 +241,12 @@ def validate_config(config, name):
             or any(start + 1 >= index for index in later)
             or any(rules.count(rule) != 1 for rule in OTHER_RULES)):
             raise ConfigError(f"{name}: 其他域名代理与拒绝规则必须成对，位于 AI 之后、进程及国内直连之前")
-        resolvers = dns_policy.get("rule-set:service-clean-ip-domains")
-        if (not isinstance(resolvers, list) or not resolvers
-            or any(not isinstance(resolver, str) or resolver.partition("#")[2].split("&")[0] != "服务纯净出口"
-                   or not {"disable-ipv6=true", "disable-qtype-65=true"}.issubset(resolver.partition("#")[2].split("&"))
-                   for resolver in resolvers)):
-            raise ConfigError(f"{name}: 其他服务 DNS 必须经服务纯净出口组并过滤 AAAA / HTTPS")
+        validate_clean_ip_dns(
+            dns_policy,
+            "rule-set:service-clean-ip-domains",
+            "服务纯净出口",
+            f"{name}: 其他服务 DNS 必须经服务纯净出口组并过滤 AAAA / HTTPS",
+        )
         if "geosite:cn" in dns_policy and list(dns_policy).index("rule-set:service-clean-ip-domains") > list(dns_policy).index("geosite:cn"):
             raise ConfigError(f"{name}: 其他服务 DNS 必须位于国内域名策略之前")
     providers = config.get("proxy-providers", {})
@@ -282,10 +298,46 @@ def adapt_direct_processes(config, enabled, name):
         raise ConfigError(f"{name}: direct-processes 必须只引用一次，位于国内域名规则之后、默认代理之前")
 
 
+GROUP_KEY_ORDER = (
+    "name", "type", "url", "interval", "timeout", "expected-status",
+    "tolerance", "max-failed-times", "lazy", "proxies", "use",
+    "exclude-type", "filter", "exclude-filter", "empty-fallback",
+)
+
+
+def apply_probe_defaults(config):
+    """Propagate shared probe defaults from airport.health-check to proxy-groups."""
+    hc = config["proxy-providers"].get("airport", {}).get("health-check", {})
+    if not isinstance(hc, dict):
+        return
+    normalized = []
+    for group in config["proxy-groups"]:
+        updated = copy.deepcopy(group)
+        if "url" not in updated and hc.get("url"):
+            updated["url"] = hc["url"]
+        group_type = updated.get("type")
+        if group_type == "url-test":
+            for key in ("interval", "timeout", "expected-status"):
+                if key not in updated and key in hc:
+                    updated[key] = hc[key]
+            updated.setdefault("max-failed-times", 3)
+        elif group_type == "fallback":
+            if "expected-status" not in updated and "expected-status" in hc:
+                updated["expected-status"] = hc["expected-status"]
+            updated.setdefault("max-failed-times", 3)
+        ordered = {k: updated[k] for k in GROUP_KEY_ORDER if k in updated}
+        for k, v in updated.items():
+            if k not in ordered:
+                ordered[k] = v
+        normalized.append(ordered)
+    config["proxy-groups"] = normalized
+
+
 def build_config(source, name, lightsail_node=None):
     client = source["clients"][name]
     config = merge(source["common"], client["config"])
     validate_config(config, name)
+    apply_probe_defaults(config)
     if lightsail_node is not None:
         preferred_groups = ["AI纯净出口"]
         if "service-clean-ip-domains" in config["rule-providers"]:
@@ -303,6 +355,7 @@ def build_config(source, name, lightsail_node=None):
         for group in config["proxy-groups"]:
             if group["name"] in preferred_groups:
                 group["proxies"].insert(0, "Lightsail")
+                group["lazy"] = False
     if name == "openclash":
         if client["process-rules"]:
             raise ConfigError("openclash: 网关配置必须关闭终端进程规则")

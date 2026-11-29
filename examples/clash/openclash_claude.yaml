@@ -16,12 +16,15 @@ proxy-providers:
     proxy: DIRECT
     url: https://dasho.pqjc.site/api/v1/pq/d761660cde1f95110837c20747717a81
     path: ./proxy_provider/claude-unified-airport.yaml
-    interval: 3600
+    interval: 21600
     health-check:
       enable: true
       url: https://cp.cloudflare.com/generate_204
       interval: 300
-    exclude-filter: (?i)(剩余|流量|到期|过期|官网|套餐|重置|Expire|Traffic)
+      timeout: 3000
+      lazy: true
+      expected-status: 204
+    exclude-filter: (?i)(剩余|流量|到期|过期|官网|套餐|重置|网址|最新地址|通知|公告|维护|客服|电报|频道|交流群|用户群|Expire|Traffic|Telegram)
 proxy-groups:
 - name: 节点选择
   type: select
@@ -38,82 +41,99 @@ proxy-groups:
   empty-fallback: REJECT
 - name: AI纯净出口
   type: fallback
+  url: https://cp.cloudflare.com/generate_204
+  interval: 180
+  timeout: 5000
+  expected-status: 204
+  max-failed-times: 3
+  lazy: true
   proxies:
   - 节点选择
-  url: https://cp.cloudflare.com/generate_204
-  interval: 60
-  timeout: 5000
-  lazy: false
 - name: 服务纯净出口
   type: fallback
+  url: https://cp.cloudflare.com/generate_204
+  interval: 180
+  timeout: 5000
+  expected-status: 204
+  max-failed-times: 3
+  lazy: true
   proxies:
   - 节点选择
-  url: https://cp.cloudflare.com/generate_204
-  interval: 60
-  timeout: 5000
-  lazy: false
 - name: 日本节点自动选择
   type: url-test
   url: https://cp.cloudflare.com/generate_204
   interval: 300
   timeout: 3000
+  expected-status: 204
   tolerance: 50
+  max-failed-times: 3
+  proxies:
+  - REJECT
   use:
   - airport
   exclude-type: Direct|Compatible|Pass|PassRule
   filter: (?i)(🇯🇵|日本|Japan|东京|東京|Tokyo|大阪|Osaka|(^|[^A-Za-z])(JP|JPN|TYO|KIX)([^A-Za-z]|$))
-  proxies:
-  - REJECT
   empty-fallback: REJECT
 - name: 美国节点自动选择
   type: url-test
   url: https://cp.cloudflare.com/generate_204
   interval: 300
   timeout: 3000
+  expected-status: 204
   tolerance: 50
+  max-failed-times: 3
+  proxies:
+  - REJECT
   use:
   - airport
   exclude-type: Direct|Compatible|Pass|PassRule
-  filter: (?i)(🇺🇸|美国|美國|United ?States|\bUSA?\b|圣何塞|San ?Jose|SJC|洛杉矶|Los ?Angeles|LAX|西雅图|Seattle|硅谷)
-  proxies:
-  - REJECT
+  filter: (?i)(🇺🇸|美国|美國|United ?States|(^|[^A-Za-z])(US|USA|SJC|LAX|NYC|DFW|ORD|PHX|PDX|IAD)([^A-Za-z]|$)|圣何塞|San ?Jose|洛杉矶|Los
+    ?Angeles|西雅图|Seattle|硅谷|Silicon ?Valley|纽约|New ?York|达拉斯|Dallas|芝加哥|Chicago|凤凰城|Phoenix|俄勒冈|Oregon|阿什本|Ashburn|弗吉尼亚|Virginia)
   empty-fallback: REJECT
 - name: 新加坡节点自动选择
   type: url-test
   url: https://cp.cloudflare.com/generate_204
   interval: 300
   timeout: 3000
+  expected-status: 204
   tolerance: 50
+  max-failed-times: 3
+  proxies:
+  - REJECT
   use:
   - airport
   exclude-type: Direct|Compatible|Pass|PassRule
   filter: (?i)(🇸🇬|新加坡|狮城|獅城|Singapore|(^|[^A-Za-z])(SG|SGP|SIN)([^A-Za-z]|$))
-  proxies:
-  - REJECT
   empty-fallback: REJECT
 - name: 台湾节点自动选择
   type: url-test
   url: https://cp.cloudflare.com/generate_204
   interval: 300
   timeout: 3000
+  expected-status: 204
   tolerance: 50
+  max-failed-times: 3
+  proxies:
+  - REJECT
   use:
   - airport
   exclude-type: Direct|Compatible|Pass|PassRule
   filter: (?i)(🇹🇼|台湾|台灣|臺灣|台北|臺北|Taiwan|Taipei|高雄|Kaohsiung|(^|[^A-Za-z])(TW|TWN|TPE|KHH)([^A-Za-z]|$))
-  proxies:
-  - REJECT
   empty-fallback: REJECT
 - name: 自动选择
   type: url-test
   url: https://cp.cloudflare.com/generate_204
   interval: 300
+  timeout: 3000
+  expected-status: 204
   tolerance: 50
+  max-failed-times: 3
+  proxies:
+  - REJECT
   use:
   - airport
   exclude-type: Direct|Compatible|Pass|PassRule
-  proxies:
-  - REJECT
+  exclude-filter: (?i)(🇭🇰|🇲🇴|🇷🇺|香港|澳門|澳门|俄罗斯|俄羅斯|Hong ?Kong|Macau|Macao|Russia|Moscow|(^|[^A-Za-z])(HK|HKG|MO|MFM|RU|RUS)([^A-Za-z]|$))
   empty-fallback: REJECT
 rule-providers:
   ai-clean-ip-domains:
@@ -178,8 +198,8 @@ rule-providers:
     - +.cursorvm.com
     - accounts.spacexsi.com
     - accounts.spacex.ai
-    - accounts.x.ai
-    - auth.grok.com
+    - +.x.ai
+    - +.grok.com
     - auth.grokusercontent.com
     - auth.grokipedia.com
     - +.windsurf.com
@@ -240,20 +260,27 @@ dns:
   respect-rules: false
   default-nameserver:
   - 223.5.5.5
+  - 119.29.29.29
   nameserver:
   - https://1.1.1.1/dns-query#节点选择
+  - https://8.8.8.8/dns-query#节点选择
   proxy-server-nameserver:
   - https://223.5.5.5/dns-query
+  - https://doh.pub/dns-query
   direct-nameserver:
   - https://223.5.5.5/dns-query
+  - https://doh.pub/dns-query
   direct-nameserver-follow-policy: false
   nameserver-policy:
     rule-set:ai-clean-ip-domains:
     - https://1.1.1.1/dns-query#AI纯净出口&disable-ipv6=true&disable-qtype-65=true
+    - https://8.8.8.8/dns-query#AI纯净出口&disable-ipv6=true&disable-qtype-65=true
     rule-set:service-clean-ip-domains:
     - https://1.1.1.1/dns-query#服务纯净出口&disable-ipv6=true&disable-qtype-65=true
+    - https://8.8.8.8/dns-query#服务纯净出口&disable-ipv6=true&disable-qtype-65=true
     geosite:cn:
     - https://223.5.5.5/dns-query
+    - https://doh.pub/dns-query
 rules:
 - AND,((RULE-SET,ai-clean-ip-domains),(IP-CIDR6,::/0,no-resolve)),REJECT
 - AND,((RULE-SET,service-clean-ip-domains),(IP-CIDR6,::/0,no-resolve)),REJECT

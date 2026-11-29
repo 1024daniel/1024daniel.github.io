@@ -39,51 +39,48 @@ common:
       proxy: DIRECT
       url: "https://dasho.pqjc.site/api/v1/pq/d761660cde1f95110837c20747717a81"
       path: ./providers/airport.yaml
-      interval: 3600
+      interval: 21600
       health-check:
         enable: true
         url: https://cp.cloudflare.com/generate_204
-        # use 引入的节点使用 provider 的检查周期，与自动选择组保持一致。
+        # use 引入的节点使用 provider 的检查周期，与自动选择组保持一致；各组缺省测速参数由生成器从此块继承。
         interval: 300
-      exclude-filter: '(?i)(剩余|流量|到期|过期|官网|套餐|重置|Expire|Traffic)'
+        timeout: 3000
+        lazy: true
+        expected-status: 204
+      exclude-filter: '(?i)(剩余|流量|到期|过期|官网|套餐|重置|网址|最新地址|通知|公告|维护|客服|电报|频道|交流群|用户群|Expire|Traffic|Telegram)'
 
-  # 订阅与所有组使用同一测速 URL；避开内核默认 gstatic 地址，防止 select 向面板返回空 testUrl。
+  # 订阅与所有组由生成器统一对齐测速 URL；避开内核默认 gstatic 地址，防止 select 向面板返回空 testUrl。
   proxy-groups:
     - name: 节点选择
       type: select
-      url: https://cp.cloudflare.com/generate_204
-      # 默认全体节点自动测速；也可选择共用地区组，或手选 airport 中的具体节点。
+      # 默认非禁区自动测速；也可选择共用地区组，或手选 airport 中的具体节点（含香港节点）。
       proxies: [自动选择, 日本节点自动选择, 美国节点自动选择, 新加坡节点自动选择, 台湾节点自动选择]
       use: [airport]
       exclude-type: 'Direct|Compatible|Pass|PassRule'
       empty-fallback: REJECT
 
-    # 仅供 ai-clean-ip-domains 的业务连接与 DNS 使用。私有模式把 Lightsail 插在节点选择之前。
+    # 仅供 ai-clean-ip-domains 的业务连接与 DNS 使用。私有模式把 Lightsail 插在节点选择之前并自动关闭 lazy。
     - name: AI纯净出口
       type: fallback
       proxies: [节点选择]
-      url: https://cp.cloudflare.com/generate_204
-      interval: 60
+      interval: 180
       timeout: 5000
-      lazy: false
+      lazy: true
 
-    # 非 AI、对出口 IP 敏感的服务单独维护；私有模式同样优先使用 Lightsail。
+    # 非 AI、对出口 IP 敏感的服务单独维护；私有模式同样优先使用 Lightsail 并自动关闭 lazy。
     # 探测只判断连通性，不能识别翻译服务的限流或 IP 风控。
     - name: 服务纯净出口
       type: fallback
       proxies: [节点选择]
-      url: https://cp.cloudflare.com/generate_204
-      interval: 60
+      interval: 180
       timeout: 5000
-      lazy: false
+      lazy: true
 
     # 地区测速组件供节点选择使用；只按订阅名称分类，不验证出口位置。
-    # 无该地区候选时显式 REJECT，不跨地区回退；use 节点的健康检查仍由 airport 统一执行。
+    # 无该地区候选时显式 REJECT，不跨地区回退；url / interval / timeout / expected-status 由生成器从 airport.health-check 统一继承。
     - name: 日本节点自动选择
       type: url-test
-      url: https://cp.cloudflare.com/generate_204
-      interval: 300
-      timeout: 3000
       tolerance: 50
       use: [airport]
       exclude-type: 'Direct|Compatible|Pass|PassRule'
@@ -93,23 +90,17 @@ common:
 
     - name: 美国节点自动选择
       type: url-test
-      url: https://cp.cloudflare.com/generate_204
-      interval: 300
-      timeout: 3000
       tolerance: 50
       use: [airport]
       # 排除订阅自定义的直连/跳过节点，三个客户端使用相同的候选节点限制。
       exclude-type: 'Direct|Compatible|Pass|PassRule'
-      filter: '(?i)(🇺🇸|美国|美國|United ?States|\bUSA?\b|圣何塞|San ?Jose|SJC|洛杉矶|Los ?Angeles|LAX|西雅图|Seattle|硅谷)'
+      filter: '(?i)(🇺🇸|美国|美國|United ?States|(^|[^A-Za-z])(US|USA|SJC|LAX|NYC|DFW|ORD|PHX|PDX|IAD)([^A-Za-z]|$)|圣何塞|San ?Jose|洛杉矶|Los ?Angeles|西雅图|Seattle|硅谷|Silicon ?Valley|纽约|New ?York|达拉斯|Dallas|芝加哥|Chicago|凤凰城|Phoenix|俄勒冈|Oregon|阿什本|Ashburn|弗吉尼亚|Virginia)'
       # 筛不到美国节点时阻断，不加入 DIRECT 或通用代理组。
       proxies: [REJECT]
       empty-fallback: REJECT
 
     - name: 新加坡节点自动选择
       type: url-test
-      url: https://cp.cloudflare.com/generate_204
-      interval: 300
-      timeout: 3000
       tolerance: 50
       use: [airport]
       exclude-type: 'Direct|Compatible|Pass|PassRule'
@@ -119,9 +110,6 @@ common:
 
     - name: 台湾节点自动选择
       type: url-test
-      url: https://cp.cloudflare.com/generate_204
-      interval: 300
-      timeout: 3000
       tolerance: 50
       use: [airport]
       exclude-type: 'Direct|Compatible|Pass|PassRule'
@@ -131,12 +119,12 @@ common:
 
     - name: 自动选择
       type: url-test
-      url: https://cp.cloudflare.com/generate_204
-      interval: 300
       # 自动选择低时延节点，保留 50 ms 容差，减少小幅波动引起的切换。
       tolerance: 50
       use: [airport]
       exclude-type: 'Direct|Compatible|Pass|PassRule'
+      # 默认自动选择排除香港/澳门/俄罗斯等 AI 受限地区，避免回退时落入禁区；仍可在节点选择手选具体节点。
+      exclude-filter: '(?i)(🇭🇰|🇲🇴|🇷🇺|香港|澳門|澳门|俄罗斯|俄羅斯|Hong ?Kong|Macau|Macao|Russia|Moscow|(^|[^A-Za-z])(HK|HKG|MO|MFM|RU|RUS)([^A-Za-z]|$))'
       # 订阅为空时拒绝，避免空组回退到 COMPATIBLE（直连）。
       proxies: [REJECT]
       empty-fallback: REJECT
@@ -152,10 +140,8 @@ common:
       behavior: classical
       payload:
         # Windows 桌面、原生 CLI 及插件内置 CLI；进程名匹配忽略大小写。
-        # Android 按本机应用包名匹配；其他平台不会因此识别远端 Android 应用。
-        - 'PROCESS-NAME,com.anthropic.claude'
-        # 可选：整个 Termux 的连接都会优先代理。
-        # - 'PROCESS-NAME,com.termux'
+        # Android 按本机应用包名匹配，由 clients.cmfa.config.rule-providers.claude-processes 单独覆盖。
+        # 可选：整个 Termux 的连接都会优先代理，可写入 cmfa 的对应 payload。
         - 'PROCESS-NAME,Claude.exe'
         # 覆盖插件宿主自身的请求；也会让 VS Code 和其他扩展的连接走节点选择组。
         - 'PROCESS-NAME,Code.exe'
@@ -256,7 +242,7 @@ common:
         - 'copilot-proxy.githubusercontent.com'
         - 'origin-tracker.githubusercontent.com'
         - 'copilot-telemetry.githubusercontent.com'
-        # Cursor：编辑器、补全、Agent、托管电脑及登录。
+        # Cursor / Grok (xAI)：编辑器、补全、Agent、托管电脑、登录及 Grok 服务。
         - '+.cursor.com'
         - '+.cursor.sh'
         - '+.cursorapi.com'
@@ -264,8 +250,8 @@ common:
         - '+.cursorvm.com'
         - 'accounts.spacexsi.com'
         - 'accounts.spacex.ai'
-        - 'accounts.x.ai'
-        - 'auth.grok.com'
+        - '+.x.ai'
+        - '+.grok.com'
         - 'auth.grokusercontent.com'
         - 'auth.grokipedia.com'
         # Windsurf / Devin Desktop：编辑器及平台 API。
@@ -343,27 +329,34 @@ common:
     respect-rules: false
     default-nameserver:
       - 223.5.5.5
+      - 119.29.29.29
     # 未命中下方域名策略时，通过节点选择组查询境外 DNS，跟随普通流量的出口并保留双栈。
     nameserver:
       - 'https://1.1.1.1/dns-query#节点选择'
+      - 'https://8.8.8.8/dns-query#节点选择'
 
     # 单独解析机场节点域名，避免循环依赖。
     proxy-server-nameserver:
       - https://223.5.5.5/dns-query
+      - https://doh.pub/dns-query
 
     # DIRECT 订阅下载等直连连接独立解析，首次无节点时也能获取订阅。
     direct-nameserver:
       - https://223.5.5.5/dns-query
+      - https://doh.pub/dns-query
     direct-nameserver-follow-policy: false
 
     # 两类域名的 DNS 跟随各自业务出口；仅过滤名单内域名的 AAAA / HTTPS。
     nameserver-policy:
       'rule-set:ai-clean-ip-domains':
         - 'https://1.1.1.1/dns-query#AI纯净出口&disable-ipv6=true&disable-qtype-65=true'
+        - 'https://8.8.8.8/dns-query#AI纯净出口&disable-ipv6=true&disable-qtype-65=true'
       'rule-set:service-clean-ip-domains':
         - 'https://1.1.1.1/dns-query#服务纯净出口&disable-ipv6=true&disable-qtype-65=true'
+        - 'https://8.8.8.8/dns-query#服务纯净出口&disable-ipv6=true&disable-qtype-65=true'
       'geosite:cn':
         - https://223.5.5.5/dns-query
+        - https://doh.pub/dns-query
 
   rules:
     # 仅限制保护域名对应的已知 IPv6 目标；source 为 IPv6 不代表目标或机场出口为 IPv6。
@@ -434,6 +427,12 @@ clients:
     process-rules: true
     config:
       rule-providers:
+        # Android 仅保留按应用包名匹配的进程规则，避免桌面端路径正则带来无效匹配开销。
+        claude-processes:
+          payload:
+            - 'PROCESS-NAME,com.anthropic.claude'
+            # 可选：整个 Termux 的连接都会优先代理。
+            # - 'PROCESS-NAME,com.termux'
         direct-processes:
           type: inline
           behavior: classical
