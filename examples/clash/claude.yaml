@@ -6,7 +6,7 @@
 # 编辑 common.proxy-providers.airport.url，填写自己的 Clash/Mihomo 节点订阅。
 # common 的映射递归合并；clients.<平台>.config 中的数组整体替换，不追加。
 # 使用单文档 YAML；共享字段放在 common，不使用别名（*alias）或合并键（<<）。
-# 需要各客户端内置 Mihomo v1.19.19+；生成器不会替客户端升级核心。
+# 需要各客户端内置 Mihomo v1.19.28+（支持 DNS 类型过滤与 empty-fallback）；生成器不会替客户端升级核心。
 # 混合端口固定为 7893，包含 SSH 规则与现有 VS Code 示例。
 schema-version: 1
 
@@ -80,14 +80,13 @@ common:
       lazy: true
 
     # 地区测速组件供节点选择使用；只按订阅名称分类，不验证出口位置。
-    # 无该地区候选时显式 REJECT，不跨地区回退；url / interval / timeout / expected-status 由生成器从 airport.health-check 统一继承。
+    # 无该地区候选时由 empty-fallback: REJECT 拒绝，不跨地区回退，也不在 proxies 中放 REJECT（避免冷启动或切网后占首位且屏蔽 max-failed-times 重测）；url / interval / timeout / expected-status 由生成器从 airport.health-check 统一继承。
     - name: 日本节点自动选择
       type: url-test
       tolerance: 50
       use: [airport]
       exclude-type: 'Direct|Compatible|Pass|PassRule'
       filter: '(?i)(🇯🇵|日本|Japan|东京|東京|Tokyo|大阪|Osaka|(^|[^A-Za-z])(JP|JPN|TYO|KIX)([^A-Za-z]|$))'
-      proxies: [REJECT]
       empty-fallback: REJECT
 
     - name: 美国节点自动选择
@@ -97,8 +96,7 @@ common:
       # 排除订阅自定义的直连/跳过节点，三个客户端使用相同的候选节点限制。
       exclude-type: 'Direct|Compatible|Pass|PassRule'
       filter: '(?i)(🇺🇸|美国|美國|United ?States|(^|[^A-Za-z])(US|USA|SJC|LAX|NYC|DFW|ORD|PHX|PDX|IAD)([^A-Za-z]|$)|圣何塞|San ?Jose|洛杉矶|Los ?Angeles|西雅图|Seattle|硅谷|Silicon ?Valley|纽约|New ?York|达拉斯|Dallas|芝加哥|Chicago|凤凰城|Phoenix|俄勒冈|Oregon|阿什本|Ashburn|弗吉尼亚|Virginia)'
-      # 筛不到美国节点时阻断，不加入 DIRECT 或通用代理组。
-      proxies: [REJECT]
+      # 筛不到美国节点时由 empty-fallback: REJECT 阻断，不加入 DIRECT 或通用代理组。
       empty-fallback: REJECT
 
     - name: 新加坡节点自动选择
@@ -107,7 +105,6 @@ common:
       use: [airport]
       exclude-type: 'Direct|Compatible|Pass|PassRule'
       filter: '(?i)(🇸🇬|新加坡|狮城|獅城|Singapore|(^|[^A-Za-z])(SG|SGP|SIN)([^A-Za-z]|$))'
-      proxies: [REJECT]
       empty-fallback: REJECT
 
     - name: 台湾节点自动选择
@@ -116,7 +113,6 @@ common:
       use: [airport]
       exclude-type: 'Direct|Compatible|Pass|PassRule'
       filter: '(?i)(🇹🇼|台湾|台灣|臺灣|台北|臺北|Taiwan|Taipei|高雄|Kaohsiung|(^|[^A-Za-z])(TW|TWN|TPE|KHH)([^A-Za-z]|$))'
-      proxies: [REJECT]
       empty-fallback: REJECT
 
     - name: 自动选择
@@ -127,8 +123,7 @@ common:
       exclude-type: 'Direct|Compatible|Pass|PassRule'
       # 默认自动选择排除香港/澳门/俄罗斯等 AI 受限地区，避免回退时落入禁区；仍可在节点选择手选具体节点。
       exclude-filter: '(?i)(🇭🇰|🇲🇴|🇷🇺|香港|澳門|澳门|俄罗斯|俄羅斯|Hong ?Kong|Macau|Macao|Russia|Moscow|(^|[^A-Za-z])(HK|HKG|MO|MFM|RU|RUS)([^A-Za-z]|$))'
-      # 订阅为空时拒绝，避免空组回退到 COMPATIBLE（直连）。
-      proxies: [REJECT]
+      # 订阅为空时由 empty-fallback: REJECT 拒绝，避免空组回退到 COMPATIBLE（直连）；不在 proxies 中占位 REJECT，防止冷启动或切网后卡在 REJECT。
       empty-fallback: REJECT
 
   # AI 与其他出口敏感域名分别维护；直连域名和进程规则按用途单独维护。

@@ -395,7 +395,7 @@ def generate(source, platforms, lightsail_node=None):
             "cmfa": "# CMFA：导入本地配置；VPN 授权及网络 IPv6/访问控制仍需客户端设置。\n",
             "openclash": "# OpenClash：导入此完整配置，并启用同次生成、仅关联此配置的原生 .conf 模块。\n",
         }[name]
-        config_text = HEADER + description + "# 需要 Mihomo v1.19.19+；机场仅供应节点。\n" + dump_yaml(config)
+        config_text = HEADER + description + "# 需要 Mihomo v1.19.28+；机场仅供应节点。\n" + dump_yaml(config)
         outputs[CLIENT_FILES[name]] = config_text
         if name == "openclash":
             # 原生模块补齐客户端运行参数；不执行自定义部署代码。

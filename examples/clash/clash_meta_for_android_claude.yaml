@@ -1,6 +1,6 @@
 # 自动生成，请编辑 claude.yaml 后运行 generate_claude_configs.py；不要手改此文件。
 # CMFA：导入本地配置；VPN 授权及网络 IPv6/访问控制仍需客户端设置。
-# 需要 Mihomo v1.19.19+；机场仅供应节点。
+# 需要 Mihomo v1.19.28+；机场仅供应节点。
 mixed-port: 7893
 mode: rule
 log-level: info
@@ -41,7 +41,6 @@ proxy-groups:
   empty-fallback: REJECT
 - name: AI纯净出口
   type: fallback
-  empty-fallback: REJECT
   url: https://cp.cloudflare.com/generate_204
   interval: 180
   timeout: 5000
@@ -50,9 +49,9 @@ proxy-groups:
   lazy: true
   proxies:
   - 节点选择
+  empty-fallback: REJECT
 - name: 服务纯净出口
   type: fallback
-  empty-fallback: REJECT
   url: https://cp.cloudflare.com/generate_204
   interval: 180
   timeout: 5000
@@ -61,6 +60,7 @@ proxy-groups:
   lazy: true
   proxies:
   - 节点选择
+  empty-fallback: REJECT
 - name: 日本节点自动选择
   type: url-test
   url: https://cp.cloudflare.com/generate_204
@@ -69,8 +69,6 @@ proxy-groups:
   expected-status: 204
   tolerance: 50
   max-failed-times: 3
-  proxies:
-  - REJECT
   use:
   - airport
   exclude-type: Direct|Compatible|Pass|PassRule
@@ -84,8 +82,6 @@ proxy-groups:
   expected-status: 204
   tolerance: 50
   max-failed-times: 3
-  proxies:
-  - REJECT
   use:
   - airport
   exclude-type: Direct|Compatible|Pass|PassRule
@@ -100,8 +96,6 @@ proxy-groups:
   expected-status: 204
   tolerance: 50
   max-failed-times: 3
-  proxies:
-  - REJECT
   use:
   - airport
   exclude-type: Direct|Compatible|Pass|PassRule
@@ -115,8 +109,6 @@ proxy-groups:
   expected-status: 204
   tolerance: 50
   max-failed-times: 3
-  proxies:
-  - REJECT
   use:
   - airport
   exclude-type: Direct|Compatible|Pass|PassRule
@@ -130,8 +122,6 @@ proxy-groups:
   expected-status: 204
   tolerance: 50
   max-failed-times: 3
-  proxies:
-  - REJECT
   use:
   - airport
   exclude-type: Direct|Compatible|Pass|PassRule
