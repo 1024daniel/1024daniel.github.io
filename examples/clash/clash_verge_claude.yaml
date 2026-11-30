@@ -1,6 +1,6 @@
 # 自动生成，请编辑 claude.yaml 后运行 generate_claude_configs.py；不要手改此文件。
 # Clash Verge：导入本地配置，确认 TUN/IPv6 开启且 DNS 覆写关闭。
-# 需要 Mihomo v1.19.28+；机场仅供应节点。
+# 需要 Mihomo v1.19.33+；机场仅供应节点。
 mixed-port: 7893
 mode: rule
 log-level: info
@@ -316,6 +316,7 @@ tun:
   auto-route: true
   auto-detect-interface: true
   strict-route: true
+  dns-mode: hijack
   dns-hijack:
   - any:53
   - tcp://any:53

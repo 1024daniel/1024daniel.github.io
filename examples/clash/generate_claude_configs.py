@@ -345,7 +345,7 @@ def build_config(source, name, lightsail_node=None):
         for group_name in preferred_groups:
             group = next((g for g in config["proxy-groups"] if g["name"] == group_name), None)
             if group is None or group.get("type") != "fallback" or group.get("proxies") != ["节点选择"]:
-                raise ConfigError(f"{name}: 私有节点需要源配置包含 {group_name} fallback 组，以节点选择为备用")
+                raise ConfigError(f"{name}: 源配置必须包含 {group_name} fallback 组，公有版候选为节点选择")
         proxies = config.setdefault("proxies", [])
         if not isinstance(proxies, list) or any(not isinstance(p, dict) for p in proxies):
             raise ConfigError(f"{name}: proxies 必须为节点列表")
@@ -354,7 +354,10 @@ def build_config(source, name, lightsail_node=None):
         proxies.append(lightsail_node)
         for group in config["proxy-groups"]:
             if group["name"] in preferred_groups:
-                group["proxies"].insert(0, "Lightsail")
+                if group["name"] == "AI纯净出口":
+                    group["proxies"] = ["Lightsail"]
+                else:
+                    group["proxies"].insert(0, "Lightsail")
                 group["lazy"] = False
     if name == "openclash":
         if client["process-rules"]:
@@ -395,7 +398,16 @@ def generate(source, platforms, lightsail_node=None):
             "cmfa": "# CMFA：导入本地配置；VPN 授权及网络 IPv6/访问控制仍需客户端设置。\n",
             "openclash": "# OpenClash：导入此完整配置，并启用同次生成、仅关联此配置的原生 .conf 模块。\n",
         }[name]
-        config_text = HEADER + description + "# 需要 Mihomo v1.19.28+；机场仅供应节点。\n" + dump_yaml(config)
+        tun = config.get("tun")
+        core_version = "1.19.33" if isinstance(tun, dict) and tun.get("dns-mode") else "1.19.28"
+        config_yaml = dump_yaml(config)
+        if lightsail_node is not None:
+            # 在序列化后添加可选项，确保注释仅出现在私有版的 AI 策略组中。
+            ai_group = next(group for group in config["proxy-groups"] if group["name"] == "AI纯净出口")
+            group_yaml = dump_yaml([ai_group])
+            with_fallback_comment = group_yaml.replace("  - Lightsail\n", "  - Lightsail\n  # - 节点选择\n", 1)
+            config_yaml = config_yaml.replace(group_yaml, with_fallback_comment, 1)
+        config_text = HEADER + description + f"# 需要 Mihomo v{core_version}+；机场仅供应节点。\n" + config_yaml
         outputs[CLIENT_FILES[name]] = config_text
         if name == "openclash":
             # 原生模块补齐客户端运行参数；不执行自定义部署代码。

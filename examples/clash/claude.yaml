@@ -60,7 +60,8 @@ common:
       exclude-type: 'Direct|Compatible|Pass|PassRule'
       empty-fallback: REJECT
 
-    # 仅供 ai-clean-ip-domains 的业务连接与 DNS 使用。私有模式把 Lightsail 插在节点选择之前并自动关闭 lazy。
+    # 仅供 ai-clean-ip-domains 的业务连接与 DNS 使用。
+    # 公有版使用节点选择。私有版仅启用 Lightsail，节点选择作为注释保留，lazy 关闭。
     - name: AI纯净出口
       type: fallback
       empty-fallback: REJECT
@@ -69,7 +70,7 @@ common:
       timeout: 5000
       lazy: true
 
-    # 非 AI、对出口 IP 敏感的服务单独维护；私有模式同样优先使用 Lightsail 并自动关闭 lazy。
+    # 非 AI、对出口 IP 敏感的服务单独维护。私有版优先用 Lightsail，并保留节点选择自动回退。
     # 探测只判断连通性，不能识别翻译服务的限流或 IP 风控。
     - name: 服务纯净出口
       type: fallback
@@ -419,6 +420,9 @@ clients:
         auto-route: true
         auto-detect-interface: true
         strict-route: true
+        # Mihomo v1.19.33+ 将 TUN 地址注册为系统 DNS，避免 macOS 继续向接入网络的 DNS 查询。
+        # Windows / Linux 在开启自动路由时也使用 hijack；CMFA 和 OpenClash 各自管理 DNS 入口。
+        dns-mode: hijack
         dns-hijack: [any:53, 'tcp://any:53']
   cmfa:
     process-rules: true
