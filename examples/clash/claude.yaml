@@ -60,7 +60,7 @@ common:
       exclude-type: 'Direct|Compatible|Pass|PassRule'
       empty-fallback: REJECT
 
-    # 仅供 ai-clean-ip-domains 的业务连接与 DNS 使用。
+    # 仅供 ai-clean-domains 的业务连接与 DNS 使用。
     # 公有版使用节点选择。私有版仅启用 Lightsail，节点选择作为注释保留，lazy 关闭。
     - name: AI纯净出口
       type: fallback
@@ -150,6 +150,8 @@ common:
         # macOS/Linux 原生 CLI；原生安装的启动链接可能解析为以版本号命名的真实文件。
         - 'PROCESS-NAME,claude'
         - 'PROCESS-PATH-REGEX,^/.*/\.local/share/claude/versions/[^/]+$'
+        # macOS Claude Desktop 内置 Claude Code / Cowork 二进制，防止以版本号命名时漏匹配。
+        - 'PROCESS-PATH-REGEX,^/.*/Library/Application Support/Claude/claude-code/[^/]+/[^/]+$'
         # VS Code / Insiders / WSL / Remote SSH 默认扩展目录内的官方 CLI。
         - 'PROCESS-PATH-REGEX,^/.*/\.vscode(-server)?(-insiders)?/extensions/anthropic\.claude-code-[^/]+/resources/(native-binary|native-binaries/[^/]+)/claude$'
         # WSL/SSH 侧 VS Code Server 宿主，包括其其他扩展；需该环境自身运行 Mihomo。
@@ -169,7 +171,7 @@ common:
         # - 'PROCESS-PATH-REGEX,(?i)^/.*/Microsoft Edge\.app/Contents/.*$'
 
     # AI 域名只维护这一份名单，业务代理、DNS 与目标 IPv6 限制共用。
-    ai-clean-ip-domains:
+    ai-clean-domains:
       type: inline
       behavior: domain
       payload:
@@ -179,6 +181,7 @@ common:
         - '+.anthropic.com'
         - '+.claudeusercontent.com'
         - '+.claude.app'
+        - '+.claude.site'
         - '+.claudemcpcontent.com'
         # Persona 身份验证：包含 inquiry、cdn、sdk、WebRTC 等已知子域。
         # https://docs.withpersona.com/security#standard-domains-for-allowlisting
@@ -260,9 +263,22 @@ common:
         - 'app.devin.ai'
         - 'api.devin.ai'
 
+    # AI 服务自有入站 IP 段（IPv4 与 IPv6 共用此名单）；兜底纯 IP 连接或 ECH 无法嗅探域名时的回退。
+    # 因 DNS nameserver-policy 仅支持 domain 集合，IP 单独放在同组 ipcidr 集合中；后续其他 AI 自有 IP 直接在此追加。
+    # 规则中 IPv6 统一拒绝，IPv4 走 AI纯净出口（不支持 UDP 时拒绝）。
+    ai-clean-ips:
+      type: inline
+      behavior: ipcidr
+      payload:
+        # Anthropic（AS399358）；claude.ai 前置 Cloudflare，主要兜底直连自有段的 API 等服务。
+        # https://docs.anthropic.com/en/api/ip-addresses
+        - '160.79.104.0/23'
+        - '153.61.224.0/22'
+        - '2607:6bc0::/48'
+
     # 非 AI 服务共用此名单，业务代理、DNS 与目标 IPv6 限制同步生效。
     # 只加入服务专用域名，不将整个 google.com / googleapis.com 纳入。
-    service-clean-ip-domains:
+    service-clean-domains:
       type: inline
       behavior: domain
       payload:
@@ -346,10 +362,10 @@ common:
 
     # 两类域名的 DNS 跟随各自业务出口；仅过滤名单内域名的 AAAA / HTTPS。
     nameserver-policy:
-      'rule-set:ai-clean-ip-domains':
+      'rule-set:ai-clean-domains':
         - 'https://1.1.1.1/dns-query#AI纯净出口&disable-ipv6=true&disable-qtype-65=true'
         - 'https://8.8.8.8/dns-query#AI纯净出口&disable-ipv6=true&disable-qtype-65=true'
-      'rule-set:service-clean-ip-domains':
+      'rule-set:service-clean-domains':
         - 'https://1.1.1.1/dns-query#服务纯净出口&disable-ipv6=true&disable-qtype-65=true'
         - 'https://8.8.8.8/dns-query#服务纯净出口&disable-ipv6=true&disable-qtype-65=true'
       'geosite:cn':
@@ -359,8 +375,8 @@ common:
   rules:
     # 仅限制保护域名对应的已知 IPv6 目标；source 为 IPv6 不代表目标或机场出口为 IPv6。
     # 两个集合各用一条规则，必须先于本地直连及进程代理。
-    - AND,((RULE-SET,ai-clean-ip-domains),(IP-CIDR6,::/0,no-resolve)),REJECT
-    - AND,((RULE-SET,service-clean-ip-domains),(IP-CIDR6,::/0,no-resolve)),REJECT
+    - AND,((RULE-SET,ai-clean-domains),(IP-CIDR6,::/0,no-resolve)),REJECT
+    - AND,((RULE-SET,service-clean-domains),(IP-CIDR6,::/0,no-resolve)),REJECT
 
     # 自有服务器的公网 IPv6 前缀不一定命中 GEOIP,private。
     # 服务直连由 local-services 自动插入此处；不要把 ::/0 全部放行。
@@ -373,12 +389,24 @@ common:
     - RULE-SET,loopback,DIRECT
 
     # 所有已声明 AI 域名共用一个入口；节点不支持 UDP 时由下一条拒绝。
-    - RULE-SET,ai-clean-ip-domains,AI纯净出口
-    - RULE-SET,ai-clean-ip-domains,REJECT
+    - RULE-SET,ai-clean-domains,AI纯净出口
+    - RULE-SET,ai-clean-domains,REJECT
 
     # 谷歌翻译等服务独立选出口；不支持 UDP 时拒绝，避免落入后续直连。
-    - RULE-SET,service-clean-ip-domains,服务纯净出口
-    - RULE-SET,service-clean-ip-domains,REJECT
+    - RULE-SET,service-clean-domains,服务纯净出口
+    - RULE-SET,service-clean-domains,REJECT
+
+    # AI 自有入站 IP 兜底：防止纯 IP 连接或 ECH 无法嗅探域名时落入机场或走 IPv6。
+    # IP-CIDR6 前置短路，仅对已有目标 IP 匹配，不触发前置 DNS 解析；不支持 UDP 时由下一条拒绝。
+    - AND,((IP-CIDR6,::/0,no-resolve),(RULE-SET,ai-clean-ips)),REJECT
+    - RULE-SET,ai-clean-ips,AI纯净出口,no-resolve
+    - RULE-SET,ai-clean-ips,REJECT,no-resolve
+
+    # 专用 AI 代理端口（7894，仅在配置了对应 listeners 的客户端保留，当前为 OpenClash）。
+    # 客户端进程显式指向 <路由器IP>:7894 时，除前置直连例外外全部走 AI纯净出口并禁止 IPv6。
+    - AND,((IN-PORT,7894),(IP-CIDR6,::/0,no-resolve)),REJECT
+    - IN-PORT,7894,AI纯净出口
+    - IN-PORT,7894,REJECT
 
     # 进程规则必须位于私网、国内直连之前；未命中前置直连例外时，第三方目标也只能代理或拒绝。
     # VS Code 宿主和 SSH 还承载其他连接，不按整个进程集合拒绝 IPv6。
@@ -464,6 +492,14 @@ clients:
     process-rules: false
     config:
       find-process-mode: 'off'
+      # 专用 AI 混合代理端口（HTTP / SOCKS5），用于无法按终端进程识别的路由器场景。
+      # 终端单独配置 HTTPS_PROXY=http://<路由器IP>:7894 后，该进程流量除前置直连例外外全部走 AI纯净出口。
+      listeners:
+        - name: ai-clean-mixed
+          type: mixed
+          port: 7894
+          listen: 0.0.0.0
+          udp: true
       # OpenClash 会按文件名归入 proxy_provider；避免与其它配置的 airport.yaml 共用缓存。
       proxy-providers:
         airport:

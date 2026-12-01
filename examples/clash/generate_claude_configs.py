@@ -23,10 +23,10 @@ CLIENT_FILES = {
     "cmfa": "clash_meta_for_android_claude.yaml",
     "openclash": "openclash_claude.yaml",
 }
-IPV6_GUARD = "AND,((RULE-SET,ai-clean-ip-domains),(IP-CIDR6,::/0,no-resolve)),REJECT"
-AI_RULES = ("RULE-SET,ai-clean-ip-domains,AI纯净出口", "RULE-SET,ai-clean-ip-domains,REJECT")
-OTHER_IPV6_GUARD = "AND,((RULE-SET,service-clean-ip-domains),(IP-CIDR6,::/0,no-resolve)),REJECT"
-OTHER_RULES = ("RULE-SET,service-clean-ip-domains,服务纯净出口", "RULE-SET,service-clean-ip-domains,REJECT")
+IPV6_GUARD = "AND,((RULE-SET,ai-clean-domains),(IP-CIDR6,::/0,no-resolve)),REJECT"
+AI_RULES = ("RULE-SET,ai-clean-domains,AI纯净出口", "RULE-SET,ai-clean-domains,REJECT")
+OTHER_IPV6_GUARD = "AND,((RULE-SET,service-clean-domains),(IP-CIDR6,::/0,no-resolve)),REJECT"
+OTHER_RULES = ("RULE-SET,service-clean-domains,服务纯净出口", "RULE-SET,service-clean-domains,REJECT")
 PROCESS_RULES = ("RULE-SET,claude-processes,节点选择", "RULE-SET,claude-processes,REJECT")
 DIRECT_PROCESS_RULE = "RULE-SET,direct-processes,DIRECT"
 HEADER = "# 自动生成，请编辑 claude.yaml 后运行 generate_claude_configs.py；不要手改此文件。\n"
@@ -145,8 +145,8 @@ def local_services(source, config=None):
         ):
             raise ConfigError("local-services.domains 仅接受完整域名，不接受 URL、通配符或规则文本")
         protected_config = source["common"] if config is None else config
-        protected_domains = protected_config["rule-providers"]["ai-clean-ip-domains"]["payload"]
-        protected_domains = protected_domains + protected_config["rule-providers"].get("service-clean-ip-domains", {}).get("payload", [])
+        protected_domains = protected_config["rule-providers"]["ai-clean-domains"]["payload"]
+        protected_domains = protected_domains + protected_config["rule-providers"].get("service-clean-domains", {}).get("payload", [])
         if any(domain == d.removeprefix("+.") or
                (d.startswith("+.") and domain.endswith("." + d[2:])) for d in protected_domains):
             raise ConfigError("local-services.domains 不能将 AI 或其他 IPv4 保护域名设为直连")
@@ -185,17 +185,17 @@ def validate_config(config, name):
     for key in ("proxy-providers", "rule-providers"):
         if any(not isinstance(value, dict) for value in config[key].values()):
             raise ConfigError(f"{name}: {key} 中每个 provider 必须是映射")
-    for key in ("claude-processes", "ai-clean-ip-domains"):
+    for key in ("claude-processes", "ai-clean-domains"):
         provider = config["rule-providers"].get(key)
         if not isinstance(provider, dict) or not isinstance(provider.get("payload"), list) or any(
             not isinstance(value, str) for value in provider["payload"]
         ):
             raise ConfigError(f"{name}: rule-providers.{key} 需要字符串 payload 列表")
-    ai_domains = config["rule-providers"]["ai-clean-ip-domains"]
+    ai_domains = config["rule-providers"]["ai-clean-domains"]
     if ai_domains.get("type") != "inline" or ai_domains.get("behavior") != "domain" or not ai_domains["payload"] or any(
         not domain.strip() for domain in ai_domains["payload"]
     ):
-        raise ConfigError(f"{name}: ai-clean-ip-domains 需要非空的 inline/domain 字符串集合")
+        raise ConfigError(f"{name}: ai-clean-domains 需要非空的 inline/domain 字符串集合")
     groups = config.get("proxy-groups")
     if not isinstance(groups, list) or any(not isinstance(group, dict) or not isinstance(group.get("name"), str) for group in groups):
         raise ConfigError(f"{name}: proxy-groups 必须是具名策略组列表")
@@ -216,19 +216,19 @@ def validate_config(config, name):
     if "AI纯净出口" in names:
         validate_clean_ip_dns(
             dns_policy,
-            "rule-set:ai-clean-ip-domains",
+            "rule-set:ai-clean-domains",
             "AI纯净出口",
             f"{name}: AI 域名 DNS 必须经 AI纯净出口组并过滤 AAAA / HTTPS",
         )
-    if ("service-clean-ip-domains" in config["rule-providers"] or "服务纯净出口" in names
-        or "rule-set:service-clean-ip-domains" in dns_policy
-        or any("service-clean-ip-domains" in rule for rule in rules)):
-        other = config["rule-providers"].get("service-clean-ip-domains", {})
+    if ("service-clean-domains" in config["rule-providers"] or "服务纯净出口" in names
+        or "rule-set:service-clean-domains" in dns_policy
+        or any("service-clean-domains" in rule for rule in rules)):
+        other = config["rule-providers"].get("service-clean-domains", {})
         payload = other.get("payload")
         if (other.get("type") != "inline" or other.get("behavior") != "domain"
             or not isinstance(payload, list) or not payload
             or any(not isinstance(domain, str) or not domain.strip() for domain in payload)):
-            raise ConfigError(f"{name}: service-clean-ip-domains 需要非空的 inline/domain 字符串集合")
+            raise ConfigError(f"{name}: service-clean-domains 需要非空的 inline/domain 字符串集合")
         if "服务纯净出口" not in names or rules[:2] != [IPV6_GUARD, OTHER_IPV6_GUARD]:
             raise ConfigError(f"{name}: 其他服务需要服务纯净出口组，以及紧接 AI 限制的目标 IPv6 拒绝规则")
         try:
@@ -243,11 +243,11 @@ def validate_config(config, name):
             raise ConfigError(f"{name}: 其他域名代理与拒绝规则必须成对，位于 AI 之后、进程及国内直连之前")
         validate_clean_ip_dns(
             dns_policy,
-            "rule-set:service-clean-ip-domains",
+            "rule-set:service-clean-domains",
             "服务纯净出口",
             f"{name}: 其他服务 DNS 必须经服务纯净出口组并过滤 AAAA / HTTPS",
         )
-        if "geosite:cn" in dns_policy and list(dns_policy).index("rule-set:service-clean-ip-domains") > list(dns_policy).index("geosite:cn"):
+        if "geosite:cn" in dns_policy and list(dns_policy).index("rule-set:service-clean-domains") > list(dns_policy).index("geosite:cn"):
             raise ConfigError(f"{name}: 其他服务 DNS 必须位于国内域名策略之前")
     providers = config.get("proxy-providers", {})
     for provider in providers.values():
@@ -284,7 +284,7 @@ def adapt_direct_processes(config, enabled, name):
     # 旧版 schema-version: 1 源没有 AI纯净出口组，继续允许 AI 规则使用节点选择。
     ai_rule = AI_RULES[0]
     if not any(group["name"] == "AI纯净出口" for group in config["proxy-groups"]):
-        ai_rule = "RULE-SET,ai-clean-ip-domains,节点选择"
+        ai_rule = "RULE-SET,ai-clean-domains,节点选择"
     ordered_rules = (
         ai_rule, AI_RULES[1], *PROCESS_RULES,
         "GEOIP,private,DIRECT,no-resolve", "GEOSITE,cn,DIRECT",
@@ -340,7 +340,7 @@ def build_config(source, name, lightsail_node=None):
     apply_probe_defaults(config)
     if lightsail_node is not None:
         preferred_groups = ["AI纯净出口"]
-        if "service-clean-ip-domains" in config["rule-providers"]:
+        if "service-clean-domains" in config["rule-providers"]:
             preferred_groups.append("服务纯净出口")
         for group_name in preferred_groups:
             group = next((g for g in config["proxy-groups"] if g["name"] == group_name), None)
@@ -367,9 +367,15 @@ def build_config(source, name, lightsail_node=None):
         config["rule-providers"].pop("claude-processes", None)
         config["rules"] = [rule for rule in config["rules"] if rule not in PROCESS_RULES]
         config["find-process-mode"] = "off"
+    listeners = config.get("listeners")
+    has_ai_port = isinstance(listeners, list) and any(
+        isinstance(item, dict) and item.get("port") == 7894 for item in listeners
+    )
+    if not has_ai_port:
+        config["rules"] = [rule for rule in config["rules"] if "IN-PORT,7894" not in rule]
     adapt_direct_processes(config, client["process-rules"], name)
     direct_rules, _ = local_services(source, config)
-    guard_count = 2 if "service-clean-ip-domains" in config["rule-providers"] else 1
+    guard_count = 2 if "service-clean-domains" in config["rule-providers"] else 1
     config["rules"][guard_count:guard_count] = direct_rules
     return config
 
@@ -418,6 +424,8 @@ def generate(source, platforms, lightsail_node=None):
                     "proxy-server-nameserver-policy!": config["dns"].get("proxy-server-nameserver-policy", {}),
                 },
             }
+            if config.get("listeners"):
+                patch["listeners!"] = config["listeners"]
             outputs["openclash_claude.conf"] = (
                 HEADER + "# OpenClash 原生兼容模块，仅关联 openclash_claude.yaml 后启用。\n"
                 + "# General 覆盖当前运行参数；YAML 恢复共同嗅探和节点 DNS 策略，保留插件 DNS 监听。\n"
