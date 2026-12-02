@@ -24,10 +24,16 @@ CLIENT_FILES = {
     "openclash": "openclash_claude.yaml",
 }
 IPV6_GUARD = "AND,((RULE-SET,ai-clean-domains),(IP-CIDR6,::/0,no-resolve)),REJECT"
+AI_UDP_GUARD = "AND,((NETWORK,udp),(RULE-SET,ai-clean-domains)),REJECT"
 AI_RULES = ("RULE-SET,ai-clean-domains,AI纯净出口", "RULE-SET,ai-clean-domains,REJECT")
 OTHER_IPV6_GUARD = "AND,((RULE-SET,service-clean-domains),(IP-CIDR6,::/0,no-resolve)),REJECT"
 OTHER_RULES = ("RULE-SET,service-clean-domains,服务纯净出口", "RULE-SET,service-clean-domains,REJECT")
-PROCESS_RULES = ("RULE-SET,claude-processes,节点选择", "RULE-SET,claude-processes,REJECT")
+PROCESS_GUARDS = (
+    "AND,((RULE-SET,claude-processes),(IP-CIDR6,::/0,no-resolve)),REJECT",
+    "AND,((NETWORK,udp),(RULE-SET,claude-processes)),REJECT",
+)
+PROCESS_RULES = ("RULE-SET,claude-processes,AI纯净出口", "RULE-SET,claude-processes,REJECT")
+LEGACY_PROCESS_RULES = ("RULE-SET,claude-processes,节点选择", "RULE-SET,claude-processes,REJECT")
 DIRECT_PROCESS_RULE = "RULE-SET,direct-processes,DIRECT"
 HEADER = "# 自动生成，请编辑 claude.yaml 后运行 generate_claude_configs.py；不要手改此文件。\n"
 OPENCLASH_GENERAL_KEYS = set("""
@@ -96,23 +102,37 @@ def load_source(path):
     return source
 
 
-def load_lightsail_node(path):
+def load_private_node(path, expected_name):
     try:
         node = yaml.load(path.read_text(encoding="utf-8"), Loader=UniqueLoader)
     except (yaml.YAMLError, ValueError, TypeError):
         raise ConfigError("私有节点 YAML 格式错误；请检查本地文件") from None
-    if (not isinstance(node, dict) or node.get("name") != "Lightsail"
+    if (not isinstance(node, dict) or node.get("name") != expected_name
         or not isinstance(node.get("type"), str) or not node["type"].strip()
         or not isinstance(node.get("server"), str) or not node["server"].strip()
         or type(node.get("port")) is not int or not 1 <= node["port"] <= 65535):
-        raise ConfigError("私有文件应为单个 Mihomo 节点，含 name: Lightsail、type、server 和整数 port")
+        raise ConfigError(f"私有文件应为单个 Mihomo 节点，含 name: {expected_name}、type、server 和整数 port")
     return node
 
 
-def check_private_paths(node_path, output_dir):
+def load_lightsail_node(path):
+    return load_private_node(path, "Lightsail")
+
+
+def load_isp_node(path):
+    return load_private_node(path, "ISP")
+
+
+def check_private_paths(node_paths, output_dir):
     if output_dir is None:
-        raise ConfigError("单独下载脚本时，使用 --lightsail-node 还需指定私有 --output-dir")
-    for path in {node_path.absolute(), node_path.resolve(), output_dir.absolute(), output_dir.resolve()}:
+        raise ConfigError("单独下载脚本时，使用私有节点参数还需指定私有 --output-dir")
+    if isinstance(node_paths, Path):
+        node_paths = [node_paths]
+    checked = {output_dir.absolute(), output_dir.resolve()}
+    for node_path in node_paths:
+        if node_path is not None:
+            checked.update({node_path.absolute(), node_path.resolve()})
+    for path in checked:
         for folder in (path, *path.parents):
             if folder.name.casefold() in {"static", "public"} and (folder.parent / "hugo.toml").is_file():
                 raise ConfigError("私有节点与产物必须保存在站点 static 和 public 目录之外")
@@ -234,7 +254,7 @@ def validate_config(config, name):
         try:
             start = rules.index(OTHER_RULES[0])
             ai_end = rules.index(AI_RULES[1])
-            later = [rules.index(rule) for rule in (*PROCESS_RULES, "GEOSITE,cn,DIRECT", "GEOIP,private,DIRECT,no-resolve") if rule in rules]
+            later = [rules.index(rule) for rule in (*PROCESS_GUARDS, *PROCESS_RULES, *LEGACY_PROCESS_RULES, "GEOSITE,cn,DIRECT", "GEOIP,private,DIRECT,no-resolve") if rule in rules]
         except ValueError:
             raise ConfigError(f"{name}: 其他服务需要保留 AI 和其他域名代理规则") from None
         if (rules[start:start + 2] != list(OTHER_RULES) or start <= ai_end
@@ -281,12 +301,12 @@ def adapt_direct_processes(config, enabled, name):
         return
     if config.get("find-process-mode") == "off":
         raise ConfigError(f"{name}: direct-processes 需要开启进程查询")
-    # 旧版 schema-version: 1 源没有 AI纯净出口组，继续允许 AI 规则使用节点选择。
-    ai_rule = AI_RULES[0]
-    if not any(group["name"] == "AI纯净出口" for group in config["proxy-groups"]):
-        ai_rule = "RULE-SET,ai-clean-domains,节点选择"
+    # 旧版 schema-version: 1 源没有 AI纯净出口组，继续允许 AI 和进程规则使用节点选择。
+    has_ai_group = any(group["name"] == "AI纯净出口" for group in config["proxy-groups"])
+    ai_rule = AI_RULES[0] if has_ai_group else "RULE-SET,ai-clean-domains,节点选择"
+    process_rules = PROCESS_RULES if has_ai_group else LEGACY_PROCESS_RULES
     ordered_rules = (
-        ai_rule, AI_RULES[1], *PROCESS_RULES,
+        ai_rule, AI_RULES[1], *process_rules,
         "GEOIP,private,DIRECT,no-resolve", "GEOSITE,cn,DIRECT",
         DIRECT_PROCESS_RULE, "MATCH,节点选择",
     )
@@ -333,14 +353,14 @@ def apply_probe_defaults(config):
     config["proxy-groups"] = normalized
 
 
-def build_config(source, name, lightsail_node=None):
+def build_config(source, name, lightsail_node=None, isp_node=None):
     client = source["clients"][name]
     config = merge(source["common"], client["config"])
     validate_config(config, name)
     apply_probe_defaults(config)
-    if lightsail_node is not None:
+    if lightsail_node is not None or isp_node is not None:
         preferred_groups = ["AI纯净出口"]
-        if "service-clean-domains" in config["rule-providers"]:
+        if lightsail_node is not None and "service-clean-domains" in config["rule-providers"]:
             preferred_groups.append("服务纯净出口")
         for group_name in preferred_groups:
             group = next((g for g in config["proxy-groups"] if g["name"] == group_name), None)
@@ -349,23 +369,35 @@ def build_config(source, name, lightsail_node=None):
         proxies = config.setdefault("proxies", [])
         if not isinstance(proxies, list) or any(not isinstance(p, dict) for p in proxies):
             raise ConfigError(f"{name}: proxies 必须为节点列表")
-        if any(p.get("name") == "Lightsail" for p in proxies + config["proxy-groups"]):
-            raise ConfigError(f"{name}: 已存在名为 Lightsail 的节点或策略组")
-        proxies.append(lightsail_node)
+        for private_node in (n for n in (lightsail_node, isp_node) if n is not None):
+            node_name = private_node["name"]
+            if any(p.get("name") == node_name for p in proxies + config["proxy-groups"]):
+                raise ConfigError(f"{name}: 已存在名为 {node_name} 的节点或策略组")
+            proxies.append(copy.deepcopy(private_node))
+        if isp_node is not None and "dialer-proxy" in isp_node:
+            dialer = isp_node["dialer-proxy"]
+            known = {p.get("name") for p in proxies + config["proxy-groups"]}
+            if not isinstance(dialer, str) or dialer not in known:
+                raise ConfigError(f"{name}: ISP 节点的 dialer-proxy ({dialer}) 未指向已存在的节点或策略组")
         for group in config["proxy-groups"]:
-            if group["name"] in preferred_groups:
-                if group["name"] == "AI纯净出口":
-                    group["proxies"] = ["Lightsail"]
-                else:
-                    group["proxies"].insert(0, "Lightsail")
+            if group["name"] == "AI纯净出口":
+                group["proxies"] = ["ISP"] if isp_node is not None else ["Lightsail"]
                 group["lazy"] = False
+            elif group["name"] == "服务纯净出口" and lightsail_node is not None:
+                group["proxies"].insert(0, "Lightsail")
+                group["lazy"] = False
+            elif group["name"] == "节点选择":
+                group_proxies = group.setdefault("proxies", [])
+                if "AI纯净出口" not in group_proxies:
+                    insert_at = group_proxies.index("自动选择") + 1 if "自动选择" in group_proxies else 0
+                    group_proxies.insert(insert_at, "AI纯净出口")
     if name == "openclash":
         if client["process-rules"]:
             raise ConfigError("openclash: 网关配置必须关闭终端进程规则")
         validate_openclash_general(client["general"])
     if not client["process-rules"]:
         config["rule-providers"].pop("claude-processes", None)
-        config["rules"] = [rule for rule in config["rules"] if rule not in PROCESS_RULES]
+        config["rules"] = [rule for rule in config["rules"] if "RULE-SET,claude-processes" not in rule]
         config["find-process-mode"] = "off"
     listeners = config.get("listeners")
     has_ai_port = isinstance(listeners, list) and any(
@@ -395,10 +427,10 @@ def dump_yaml(value):
     return yaml.safe_dump(value, allow_unicode=True, sort_keys=False, width=120)
 
 
-def generate(source, platforms, lightsail_node=None):
+def generate(source, platforms, lightsail_node=None, isp_node=None):
     outputs = {}
     for name in platforms:
-        config = build_config(source, name, lightsail_node)
+        config = build_config(source, name, lightsail_node, isp_node)
         description = {
             "verge": "# Clash Verge：导入本地配置，确认 TUN/IPv6 开启且 DNS 覆写关闭。\n",
             "cmfa": "# CMFA：导入本地配置；VPN 授权及网络 IPv6/访问控制仍需客户端设置。\n",
@@ -407,11 +439,16 @@ def generate(source, platforms, lightsail_node=None):
         tun = config.get("tun")
         core_version = "1.19.33" if isinstance(tun, dict) and tun.get("dns-mode") else "1.19.28"
         config_yaml = dump_yaml(config)
-        if lightsail_node is not None:
+        if lightsail_node is not None or isp_node is not None:
             # 在序列化后添加可选项，确保注释仅出现在私有版的 AI 策略组中。
+            # 私有版节点选择已包含 AI纯净出口，因此注释回退项使用自动选择，避免取消注释后形成循环引用。
             ai_group = next(group for group in config["proxy-groups"] if group["name"] == "AI纯净出口")
             group_yaml = dump_yaml([ai_group])
-            with_fallback_comment = group_yaml.replace("  - Lightsail\n", "  - Lightsail\n  # - 节点选择\n", 1)
+            if isp_node is not None:
+                fallback_comment = "  - ISP\n  # - Lightsail\n  # - 自动选择\n" if lightsail_node is not None else "  - ISP\n  # - 自动选择\n"
+                with_fallback_comment = group_yaml.replace("  - ISP\n", fallback_comment, 1)
+            else:
+                with_fallback_comment = group_yaml.replace("  - Lightsail\n", "  - Lightsail\n  # - 自动选择\n", 1)
             config_yaml = config_yaml.replace(group_yaml, with_fallback_comment, 1)
         config_text = HEADER + description + f"# 需要 Mihomo v{core_version}+；机场仅供应节点。\n" + config_yaml
         outputs[CLIENT_FILES[name]] = config_text
@@ -436,9 +473,11 @@ def generate(source, platforms, lightsail_node=None):
 
 def generation_paths(directory, args):
     if args.public:
-        return None, args.output_dir or directory
+        if args.isp_node is not None:
+            raise ConfigError("--public 不能与 --isp-node 同时使用")
+        return None, None, args.output_dir or directory
 
-    node_path, output_dir = args.lightsail_node, args.output_dir
+    node_path, isp_path, output_dir = args.lightsail_node, args.isp_node, args.output_dir
     root = directory.parent.parent.parent
     if directory == root / "static/examples/clash" and (root / "hugo.toml").is_file():
         private = root / ".config/lightsail"
@@ -446,35 +485,40 @@ def generation_paths(directory, args):
             node_path = private / "node.yaml"
             if not node_path.is_file():
                 raise ConfigError(f"缺少默认私有节点 {node_path}；用 --lightsail-node 指定节点，或用 --public 生成无 Lightsail 的配置")
+        if isp_path is None and (private / "isp.yaml").is_file():
+            isp_path = private / "isp.yaml"
         output_dir = output_dir or private / "profiles"
-    if node_path is not None:
-        check_private_paths(node_path, output_dir)
-    return node_path, output_dir or directory
+    if node_path is not None or isp_path is not None:
+        check_private_paths([node_path, isp_path], output_dir)
+    return node_path, isp_path, output_dir or directory
 
 
 def main(argv=None):
     directory = Path(__file__).resolve().parent
     parser = argparse.ArgumentParser(
-        description="从统一源生成 Clash 配置。仓库内无参数运行时，使用默认 Lightsail 节点生成三端私有配置。",
-        epilog="默认路径按脚本位置定位；命令行传入的相对路径按当前工作目录解析。单独下载脚本时默认生成无 Lightsail 的配置。",
+        description="从统一源生成 Clash 配置。仓库内无参数运行时，使用默认私有节点生成三端私有配置。",
+        epilog="默认路径按脚本位置定位；命令行传入的相对路径按当前工作目录解析。单独下载脚本时默认生成无私有节点的配置。",
     )
     parser.add_argument("--source", type=Path, default=directory / "claude.yaml", help="唯一源 YAML，默认脚本旁 claude.yaml")
     parser.add_argument("--platform", choices=["all", *CLIENT_FILES], default="all", help="目标客户端，默认 all")
     parser.add_argument("--output-dir", type=Path, help="产物目录；仓库私有版默认 .config/lightsail/profiles，公开版默认脚本目录")
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--lightsail-node", type=Path, help="私有节点文件，仓库内默认 .config/lightsail/node.yaml")
-    mode.add_argument("--public", action="store_true", help="生成不注入 Lightsail 节点的配置")
+    mode.add_argument("--lightsail-node", type=Path, help="私有 Lightsail 节点文件，仓库内默认 .config/lightsail/node.yaml")
+    mode.add_argument("--public", action="store_true", help="生成不注入私有节点的配置")
+    parser.add_argument("--isp-node", type=Path, help="可选私有 ISP 节点文件，仓库内存在 .config/lightsail/isp.yaml 时自动启用")
     parser.add_argument("--check", action="store_true", help="只检查生成产物是否与源一致，不写文件")
     args = parser.parse_args(argv)
     try:
-        node_path, output_dir = generation_paths(directory, args)
+        node_path, isp_path, output_dir = generation_paths(directory, args)
         node = load_lightsail_node(node_path) if node_path is not None else None
+        isp = load_isp_node(isp_path) if isp_path is not None else None
         inputs = {args.source.resolve()}
-        if node_path is not None:
-            inputs.add(node_path.resolve())
+        for private_path in (node_path, isp_path):
+            if private_path is not None:
+                inputs.add(private_path.resolve())
         source = load_source(args.source)
         platforms = list(CLIENT_FILES) if args.platform == "all" else [args.platform]
-        outputs = generate(source, platforms, node)
+        outputs = generate(source, platforms, node, isp)
         # Reject all source/output collisions before touching any output file.
         if any((output_dir / name).resolve() in inputs for name in outputs):
             raise ConfigError("输出文件不能覆盖源配置或私有节点")
@@ -486,7 +530,7 @@ def main(argv=None):
                 return 1
             print(f"检查通过：{len(outputs)} 个产物与源配置一致")
             return 0
-        output_dir.mkdir(mode=0o700 if node is not None else 0o777, parents=True, exist_ok=True)
+        output_dir.mkdir(mode=0o700 if (node is not None or isp is not None) else 0o777, parents=True, exist_ok=True)
         for name, value in outputs.items():
             target = output_dir / name
             temporary = None

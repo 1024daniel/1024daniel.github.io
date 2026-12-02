@@ -141,6 +141,9 @@ rule-providers:
     - +.claudemcpcontent.com
     - +.withpersona.com
     - +.yoti.com
+    - challenges.cloudflare.com
+    - +.stripe.com
+    - +.stripe.network
     - +.openai.com
     - +.chatgpt.com
     - +.oaistatic.com
@@ -287,14 +290,17 @@ rules:
 - RULE-SET,direct-domains,DIRECT
 - RULE-SET,direct-ips,DIRECT,no-resolve
 - RULE-SET,loopback,DIRECT
+- AND,((NETWORK,udp),(RULE-SET,ai-clean-domains)),REJECT
 - RULE-SET,ai-clean-domains,AI纯净出口
 - RULE-SET,ai-clean-domains,REJECT
 - RULE-SET,service-clean-domains,服务纯净出口
 - RULE-SET,service-clean-domains,REJECT
 - AND,((IP-CIDR6,::/0,no-resolve),(RULE-SET,ai-clean-ips)),REJECT
+- AND,((NETWORK,udp),(IP-CIDR,0.0.0.0/0,no-resolve),(RULE-SET,ai-clean-ips)),REJECT
 - RULE-SET,ai-clean-ips,AI纯净出口,no-resolve
 - RULE-SET,ai-clean-ips,REJECT,no-resolve
 - AND,((IN-PORT,7894),(IP-CIDR6,::/0,no-resolve)),REJECT
+- AND,((IN-PORT,7894),(NETWORK,udp)),REJECT
 - IN-PORT,7894,AI纯净出口
 - IN-PORT,7894,REJECT
 - GEOIP,private,DIRECT,no-resolve
