@@ -1,0 +1,208 @@
+<!doctype html><html lang=en><head><title>工程架构与数据流说明 :: 徐徐微风</title><meta charset=utf-8><meta charset=UTF-8><meta name=renderer content="webkit"><meta name=force-rendering content="webkit"><meta name=referrer content="no-referrer"><meta http-equiv=X-UA-Compatible content="IE=Edge,chrome=1"><script>if(!!window.MSInputMethodContext&&!!document.documentMode){var ieAlertScript=document.createElement("script");ieAlertScript.id="_iealwn_js",ieAlertScript.dataset.outver="11",ieAlertScript.src="https://support.dmeng.net/ie-alert-warning/latest.js",document.head.appendChild(ieAlertScript)}</script><meta name=viewport content="width=device-width,initial-scale=1,maximum-scale=1"><meta name=description content="本文档基于当前仓库（站名：徐徐微风，线上地址：https://1024daniel.github.io/）的实际代码与配置整理，系统描述项目的整体架构、核心子系统职责以及端到端数据流。
+1. 整体架构概览 本工程是一个以 Hugo Extended 为核心的私密源码 + 公开静态发布架构站点，融合了四类工作模式：
+构建期静态生成与远端聚合：由 GitHub Actions 定时与推送触发，执行音乐元数据预处理和 Hugo 构建，将本地 Markdown、工程文档（docs/ 挂载）、代码题解、好物清单、每日记录与远端豆瓣 CSV、外链元数据、远程源码切片统一编译为静态产物。 云端事件驱动媒体管线：相册与美食图片托管在阿里云 OSS，由阿里云函数计算（FC3）通过 OSS 事件触发器 + 定时全量对账任务，结合 VPC 内的 RDS MySQL 完成 EXIF 解析与排序清单（manifests/*.json）生成。 浏览器运行时按需渲染：前端页面直接托管在 GitHub Pages，通过轻量化 Vanilla JS 按需拉取站内 JSON 索引、OSS 清单、流式音频及第三方评论/社交接口。 本地创作与回环编辑工具：提供 LeetCode 题解脚手架（scripts/hugo-new）与本地回环代理编辑服务（scripts/worklog-server.py），保证线上只读、本地可安全写回 Git 仓库。 1.1 系统全景架构图 可点击上方数据流标签切换高亮链路，或点击任意组件卡片查看职责说明；明暗主题会自动跟随站点切换。
+2. 目录结构与核心模块职责 路径 所属层级 核心职责 生效阶段 hugo.toml 站点配置 站点元信息、主导航菜单、Giscus 参数、Goldmark 数学公式透传、输出格式（HTML/RSS/JSON）及 module.mounts 挂载（docs -> content/docs） 构建期 content/ 内容层 博客文章（posts/）、专题入口（album/, dishes/, music/, goods/, books/, movies/, archives/）、单页（search.md, worklog.md, about.md） 构建期 docs/ 工程文档层 存放仓库架构、数据流与维护说明文档；经 hugo.toml 挂载至 content/docs，可在站内 /docs/ 浏览而不混入博客文章列表 构建期 layouts/ 站点模板覆写 worklog.html、docs/list.html、Mermaid 代码块渲染钩子、短代码（codefile, leetcode-index, leetcode-link, param-tree, interactive, rawhtml, dir-tree, reference） 构建期 themes/hello-friend/ 定制主题层 全局框架（baseof.html, head.html, footer.html）、链接/图片 Render Hooks、预览卡片/索引局部模板及全站运行时静态 JS/CSS 构建期 + 运行时 assets/ Hugo Pipes 资源 goods/goods.json 与商品图、config/leetcode.toml、param-tree.{css,js}（压缩+SRI 指纹）、构建期生成的 generated/music/（已 gitignore） 构建期 static/ 直出静态资产 data/worklog.json（每日记录数据源）、worklog.{css,js}、交互图 HTML/SVG（diagrams/）、本地图片与字体、examples/clash/ 配置生成器 构建期 + 运行时 leetcode/solutions/ 题解代码库 按题号分段存放多语言 solution*.{py,cpp,...}，由 {{< codefile >}} 在构建期读取渲染 构建期 scripts/ 自动化与本地工具 prepare-music-metadata.mjs（音乐预处理）、worklog-server.py（本地编辑代理）、hugo-new（建文与 LeetCode 建题）、单元测试 本地开发 + CI functions/oss-photo-sync/ 云端 Serverless 阿里云 FC3（Python 3.12）+ Serverless Devs 配置（s.yaml），同步 OSS 图片元数据至 RDS MySQL 并生成排序清单 云端运行时 .github/workflows/hugo.yml CI/CD 流水线 自动化执行音乐元数据抓取、Hugo 构建以及推送至公开 GitHub Pages 仓库 CI/CD 3. 核心数据流详解 3.1 站点构建与发布数据流（CI/CD Pipeline） 源代码保存在私有仓库，GitHub Actions 负责在每次提交 main 或每日定时（UTC 19:00，即北京时间 03:00）重建站点，确保远端数据源（豆瓣书影音、OSS 音乐列表、外链预览、远程代码切片）保持最新，最终仅将生成的静态产物推送到公开的 1024daniel/1024daniel.github.io 仓库。
+"><meta name=keywords content><link rel=alternate type=application/rss+xml href=/feed title=徐徐微风><link rel=canonical href=https://1024daniel.github.io/docs/architecture/><link rel=preconnect href=https://cdn.jsdelivr.net crossorigin><link rel=stylesheet href=https://cdn.jsdelivr.net/npm/@fontsource-variable/geist@5.2.8/index.css><link rel=stylesheet href=https://cdn.jsdelivr.net/npm/@fontsource-variable/jetbrains-mono@5.2.8/index.css><link rel=stylesheet href="/theme-lmm.css?v=261020-preview-1"><link rel=stylesheet href="/preview-card.css?v=1"><link rel=stylesheet href="/article-reference.css?v=2"><script defer src="/article-reference.js?v=2" data-article-index=/article-reference-index.json></script><link rel=stylesheet href="/code-preview.css?v=1"><script defer src="/code-preview.js?v=1"></script><link rel=icon type=image/x-icon href=https://1024daniel.github.io/imgs/favicon.ico><link rel=apple-touch-icon href=https://1024daniel.github.io/imgs/favicon.ico><meta name=apple-mobile-web-app-capable content="yes"><meta name=apple-mobile-web-app-status-bar-style content="black-translucent"><meta name=apple-mobile-web-app-title content="徐徐微风"><link rel=bookmark href=https://1024daniel.github.io/imgs/favicon.ico><link rel=apple-touch-icon-precomposed sizes=180x180 href=https://1024daniel.github.io/imgs/favicon.ico><meta property="og:title" content="工程架构与数据流说明"><meta property="og:description" content="当前 Hugo 博客工程的系统全景架构、模块职责、端到端数据流与缓存边界说明。"><meta property="og:type" content="article"><meta property="og:url" content="https://1024daniel.github.io/docs/architecture/"><script defer src=https://views.edui.fun/lmm214.js data-website-id=ddb6c6c5-cb77-4e2d-a3fc-768f2957f78f></script><script src=/quicklink.umd.js></script><script>window.addEventListener("load",()=>{quicklink.listen()})</script><link rel=prefetch href=https://1024daniel.github.io/posts/memory/%E5%8D%8E%E4%B8%BA%E5%87%BA%E5%B7%AE%E8%AE%B0%E5%BD%95/></head><body><script>checkNightMode();function checkNightMode(){var e=localStorage.getItem("theme")||"";e=="dark"?document.body.classList.add("dark"):(e==null||e=="undefined"||e=="")&&(matchMedia("(prefers-color-scheme: dark)").matches?document.body.classList.add("dark"):matchMedia("(prefers-color-scheme: light)").matches&&document.body.classList.remove("dark"))}</script><div class=container><header class=header><span class=header__inner><a href=/ class=logo style=text-decoration:none><span class=logo__text>徐徐微风</span>
+<span class=logo__cursor></span>
+</a><span class=header__right><nav class="menu hidden"><ul class="menu__inner menu__inner--desktop"><li><a href=/search/>搜索</a></li><li><a href=/friends/>友圈</a></li><li><a href=/goods/>好物</a></li><li><a href=/album/>光影</a></li><li><a href=/dishes/>美食</a></li><li><a href=/music/>音乐</a></li><li><a href=/archives/>归档</a></li><li><a href=/worklog/>记录</a></li><li><a href=https://edui123.com/>导航</a></li><li><a href=/about/>关于</a></li><li><a href=javascript:; onclick=randomPost() title=随机访问一篇文章><svg t="1660103436159" class="icon search-box-icon" viewBox="0 0 1024 1024" p-id="1184" width="32" height="32"><path d="M421.376 481.28s117.248 24.576 175.104-8.704c0 0-89.6 70.144-89.6 166.4.512-.512-8.192-121.344-85.504-157.696zm17.408 487.936s68.608 6.656 68.608-80.896c0 0 3.072 88.576 65.024 78.336.0.512-50.688 22.016-133.632 2.56zM161.28 238.08s-30.208 65.536 11.264 91.648c0 0-67.072-17.408-81.408 37.376.0.0 8.704-82.944 70.144-129.024zM857.6 227.328s49.152 50.176 1.024 81.408c0 0 58.88-18.432 66.56 36.352.0.0 5.12-69.632-67.584-117.76z" p-id="1185"/><path d="M443.392 970.752c-5.632.0-10.752-1.024-15.36-3.072L157.184 810.496l-1.536-1.024s-1.024-1.024-4.608-2.56c-51.2-29.184-62.976-94.208-65.536-120.832V386.56c0-3.072.512-7.168 1.024-11.264l.512-3.584 1.024-2.56c19.456-50.688 76.8-51.2 103.936-44.032l-1.536 5.632 4.096-6.144L476.16 486.4l18.944 37.888c20.992 36.864 29.184 77.824 32.768 99.84v258.048c-4.608 56.32-36.864 76.288-55.808 82.944-1.024.512-15.36 5.632-28.672 5.632zM181.248 774.656l263.168 152.576c12.288-.512 36.864-6.656 40.448-48.128V628.736c-4.608-31.744-20.992-103.936-72.192-128L322.56 445.44l1.536 3.072L181.76 366.08c-2.048-.512-40.448-9.216-52.736 15.872-.512 2.56-.512 4.608-.512 6.144v294.4c1.536 16.896 9.728 67.072 43.52 86.528 3.584 2.048 6.656 4.096 9.216 5.632z" p-id="1186"/><path d="M837.632 212.992c6.656 4.096 12.8 7.168 18.432 10.752l1.536 1.024 1.536 1.536c5.12 4.096 10.752 9.216 16.384 15.36 6.144 11.776 5.632 33.28 4.608 49.152-1.024 12.288-6.656 30.208-26.624 44.544l-1.024.512-247.808 156.672c-26.624 14.336-62.976 18.432-96.256 18.432-40.96.0-77.824-6.656-89.088-8.704l-3.072-.512-245.248-142.336c-39.424-29.696-28.16-85.504-15.36-113.664l2.56-6.144 263.68-166.912c29.184-14.336 104.448-43.008 173.056-1.024 3.584 2.56 58.368 34.304 119.296 69.632M431.616 460.8c40.448 7.168 114.176 13.824 152.576-6.144L828.928 299.52c7.168-5.632 8.192-10.24 8.704-12.8 1.024-11.264-9.728-26.624-15.36-32.768-55.808-32.256-243.712-141.312-250.368-145.408-49.664-30.72-107.008-9.216-130.048 2.56L192.512 268.8c-4.096 12.288-12.288 42.496 3.584 55.808L431.616 460.8z" p-id="1187"/><path d="M831.488 299.008c4.096-1.024 38.4-11.264 66.048 6.144 7.168 4.608 17.92 11.776 24.064 24.576 1.024 5.632 4.096 10.752 4.608 16.896v2.048l-1.024 323.072c-5.12 35.328-22.528 91.648-77.312 125.44l-5.12 3.584h-1.024L579.584 966.656l-4.608.512c-4.096.512-8.704 1.024-12.8 1.024-15.872.0-30.208-5.12-41.984-14.848-24.576-20.48-32.768-55.808-35.328-73.728l-1.024-252.928h1.536c6.144-96.768 88.576-164.864 96.768-171.008l-.512-.512L829.44 299.52M528.384 867.328c.512 10.24 5.12 41.472 19.968 53.76 3.072 2.56 7.68 5.632 16.384 5.12L829.44 758.272c56.32-38.4 53.76-115.712 53.76-116.224l-.512-32.256 1.024-250.368h-.512c-1.536-12.8-7.168-16.384-8.704-17.408-8.704-5.632-23.552-3.072-28.672-2.048L610.304 488.96c-1.024.512-80.896 65.024-80.896 149.504h-1.536l.512 228.864zM435.2 264.192c0 27.648 31.744 50.176 71.168 50.176s71.168-22.528 71.168-50.176-31.744-50.176-71.168-50.176S435.2 236.544 435.2 264.192z" p-id="1188"/><path d="M663.552 782.848c0 30.72-22.528 67.072-49.664 80.384-27.648 13.824-50.176-.512-50.176-31.232s22.528-67.072 50.176-80.384c27.136-13.824 49.664.0 49.664 31.232zM760.32 602.624c0 30.72-22.528 67.072-49.664 80.384-27.648 13.824-49.664-.512-49.664-31.232s22.528-67.072 49.664-80.384c27.136-13.824 49.664.512 49.664 31.232zM867.84 428.032c0 30.72-22.528 67.072-49.664 80.384C790.528 522.24 768 507.904 768 477.184s22.528-67.072 50.176-80.384c27.136-13.824 49.664.0 49.664 31.232zM270.848 538.112c0 30.72-22.016 41.984-48.64 24.576-27.136-16.896-48.64-55.808-48.64-86.528s22.016-41.984 48.64-24.576c26.624 16.896 48.64 55.808 48.64 86.528zm161.28 285.184c0 30.72-22.016 41.984-48.64 24.576-26.624-17.408-48.64-55.808-48.64-86.528s22.016-41.984 48.64-24.576c26.624 16.896 48.64 55.808 48.64 86.528z" p-id="1189"/></svg></a></li></ul><ul class="menu__inner menu__inner--mobile"><li><a href=/search/>搜索</a></li><li><a href=/friends/>友圈</a></li><li><a href=/goods/>好物</a></li><li><a href=/album/>光影</a></li><li><a href=/dishes/>美食</a></li><li><a href=/music/>音乐</a></li><li><a href=/archives/>归档</a></li><li><a href=/worklog/>记录</a></li><li><a href=https://edui123.com/>导航</a></li><li><a href=/about/>关于</a></li></ul></nav><span class="menu-trigger hidden"><svg viewBox="0 0 24 24"><path d="M0 0h24v24H0z" fill="none"/><path d="M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z"/></svg>
+</span><span class=theme-toggle><svg class="theme-toggler" width="24" height="24" viewBox="0 0 48 48" fill="none"><path d="M22 41c10.4934.0 19-8.5066 19-19C41 11.5066 32.4934 3 22 3 11.5066 3 3 11.5066 3 22s8.5066 19 19 19zM7 22C7 13.7157 13.7157 7 22 7V37C13.7157 37 7 30.2843 7 22z"/></svg></span></span></span></header><div class=content><div class="post docs/architecture.md"><div class=breadcrumb><li><a href=https://1024daniel.github.io/>徐徐微风</a></li><li><a href=https://1024daniel.github.io/docs/>工程文档</a></li><li class=active><a href=https://1024daniel.github.io/docs/architecture/>工程架构与数据流说明</a></li></div><h2 class=post-title><a href=https://1024daniel.github.io/docs/architecture/>工程架构与数据流说明</a></h2><div class=post-meta><span class=post-date>2026-11-30</span></div><div class="post-body has-toc"><aside class=post-toc aria-labelledby=post-toc-title><div class=post-toc__inner><div class=post-toc__title id=post-toc-title>本文目录</div><nav id=TableOfContents><ul><li><a href=#1-整体架构概览>1. 整体架构概览</a><ul><li><a href=#11-系统全景架构图>1.1 系统全景架构图</a></li></ul></li><li><a href=#2-目录结构与核心模块职责>2. 目录结构与核心模块职责</a></li><li><a href=#3-核心数据流详解>3. 核心数据流详解</a><ul><li><a href=#31-站点构建与发布数据流cicd-pipeline>3.1 站点构建与发布数据流（CI/CD Pipeline）</a></li><li><a href=#32-光影与美食相册数据流oss--fc--rds--manifest--browser>3.2 光影与美食相册数据流（OSS → FC → RDS → Manifest → Browser）</a></li><li><a href=#33-音乐页数据流构建期元数据提取--运行时流式播放>3.3 音乐页数据流（构建期元数据提取 + 运行时流式播放）</a></li><li><a href=#34-每日记录worklog双模式数据流>3.4 每日记录（Worklog）双模式数据流</a></li><li><a href=#35-文章富交互搜索与题解管线数据流>3.5 文章富交互、搜索与题解管线数据流</a></li><li><a href=#36-附属独立工具流clash--mihomo-规则生成器>3.6 附属独立工具流（Clash / Mihomo 规则生成器）</a></li></ul></li><li><a href=#4-数据存储与缓存边界汇总>4. 数据存储与缓存边界汇总</a></li></ul></nav></div></aside><div class=post-content><p>本文档基于当前仓库（站名：<strong>徐徐微风</strong>，线上地址：<code>https://1024daniel.github.io/</code>）的实际代码与配置整理，系统描述项目的整体架构、核心子系统职责以及端到端数据流。</p><hr><h2 id=1-整体架构概览>1. 整体架构概览</h2><p>本工程是一个以 <strong>Hugo Extended</strong> 为核心的<strong>私密源码 + 公开静态发布</strong>架构站点，融合了四类工作模式：</p><ol><li><strong>构建期静态生成与远端聚合</strong>：由 GitHub Actions 定时与推送触发，执行音乐元数据预处理和 Hugo 构建，将本地 Markdown、工程文档（<code>docs/</code> 挂载）、代码题解、好物清单、每日记录与远端豆瓣 CSV、外链元数据、远程源码切片统一编译为静态产物。</li><li><strong>云端事件驱动媒体管线</strong>：相册与美食图片托管在阿里云 OSS，由阿里云函数计算（FC3）通过 OSS 事件触发器 + 定时全量对账任务，结合 VPC 内的 RDS MySQL 完成 EXIF 解析与排序清单（<code>manifests/*.json</code>）生成。</li><li><strong>浏览器运行时按需渲染</strong>：前端页面直接托管在 GitHub Pages，通过轻量化 Vanilla JS 按需拉取站内 JSON 索引、OSS 清单、流式音频及第三方评论/社交接口。</li><li><strong>本地创作与回环编辑工具</strong>：提供 LeetCode 题解脚手架（<code>scripts/hugo-new</code>）与本地回环代理编辑服务（<code>scripts/worklog-server.py</code>），保证线上只读、本地可安全写回 Git 仓库。</li></ol><h3 id=11-系统全景架构图>1.1 系统全景架构图</h3><p>可点击上方数据流标签切换高亮链路，或点击任意组件卡片查看职责说明；明暗主题会自动跟随站点切换。</p><iframe src="/diagrams/site-architecture.html?iv=1fdae26638ad" title="徐徐微风 · 系统全景架构与数据流交互图" width=100% height=600 loading=lazy style=display:block;border:0></iframe><hr><h2 id=2-目录结构与核心模块职责>2. 目录结构与核心模块职责</h2><table><thead><tr><th>路径</th><th>所属层级</th><th>核心职责</th><th>生效阶段</th></tr></thead><tbody><tr><td><code>hugo.toml</code></td><td>站点配置</td><td>站点元信息、主导航菜单、Giscus 参数、Goldmark 数学公式透传、输出格式（HTML/RSS/JSON）及 <code>module.mounts</code> 挂载（<code>docs -> content/docs</code>）</td><td>构建期</td></tr><tr><td><code>content/</code></td><td>内容层</td><td>博客文章（<code>posts/</code>）、专题入口（<code>album/</code>, <code>dishes/</code>, <code>music/</code>, <code>goods/</code>, <code>books/</code>, <code>movies/</code>, <code>archives/</code>）、单页（<code>search.md</code>, <code>worklog.md</code>, <code>about.md</code>）</td><td>构建期</td></tr><tr><td><code>docs/</code></td><td>工程文档层</td><td>存放仓库架构、数据流与维护说明文档；经 <code>hugo.toml</code> 挂载至 <code>content/docs</code>，可在站内 <code>/docs/</code> 浏览而不混入博客文章列表</td><td>构建期</td></tr><tr><td><code>layouts/</code></td><td>站点模板覆写</td><td><code>worklog.html</code>、<code>docs/list.html</code>、Mermaid 代码块渲染钩子、短代码（<code>codefile</code>, <code>leetcode-index</code>, <code>leetcode-link</code>, <code>param-tree</code>, <code>interactive</code>, <code>rawhtml</code>, <code>dir-tree</code>, <code>reference</code>）</td><td>构建期</td></tr><tr><td><code>themes/hello-friend/</code></td><td>定制主题层</td><td>全局框架（<code>baseof.html</code>, <code>head.html</code>, <code>footer.html</code>）、链接/图片 Render Hooks、预览卡片/索引局部模板及全站运行时静态 JS/CSS</td><td>构建期 + 运行时</td></tr><tr><td><code>assets/</code></td><td>Hugo Pipes 资源</td><td><code>goods/goods.json</code> 与商品图、<code>config/leetcode.toml</code>、<code>param-tree.{css,js}</code>（压缩+SRI 指纹）、构建期生成的 <code>generated/music/</code>（已 gitignore）</td><td>构建期</td></tr><tr><td><code>static/</code></td><td>直出静态资产</td><td><code>data/worklog.json</code>（每日记录数据源）、<code>worklog.{css,js}</code>、交互图 HTML/SVG（<code>diagrams/</code>）、本地图片与字体、<code>examples/clash/</code> 配置生成器</td><td>构建期 + 运行时</td></tr><tr><td><code>leetcode/solutions/</code></td><td>题解代码库</td><td>按题号分段存放多语言 <code>solution*.{py,cpp,...}</code>，由 <code>{{&lt; codefile >}}</code> 在构建期读取渲染</td><td>构建期</td></tr><tr><td><code>scripts/</code></td><td>自动化与本地工具</td><td><code>prepare-music-metadata.mjs</code>（音乐预处理）、<code>worklog-server.py</code>（本地编辑代理）、<code>hugo-new</code>（建文与 LeetCode 建题）、单元测试</td><td>本地开发 + CI</td></tr><tr><td><code>functions/oss-photo-sync/</code></td><td>云端 Serverless</td><td>阿里云 FC3（Python 3.12）+ Serverless Devs 配置（<code>s.yaml</code>），同步 OSS 图片元数据至 RDS MySQL 并生成排序清单</td><td>云端运行时</td></tr><tr><td><code>.github/workflows/hugo.yml</code></td><td>CI/CD 流水线</td><td>自动化执行音乐元数据抓取、Hugo 构建以及推送至公开 GitHub Pages 仓库</td><td>CI/CD</td></tr></tbody></table><hr><h2 id=3-核心数据流详解>3. 核心数据流详解</h2><h3 id=31-站点构建与发布数据流cicd-pipeline>3.1 站点构建与发布数据流（CI/CD Pipeline）</h3><p>源代码保存在私有仓库，GitHub Actions 负责在每次提交 <code>main</code> 或每日定时（UTC <code>19:00</code>，即北京时间 <code>03:00</code>）重建站点，确保远端数据源（豆瓣书影音、OSS 音乐列表、外链预览、远程代码切片）保持最新，最终仅将生成的静态产物推送到公开的 <code>1024daniel/1024daniel.github.io</code> 仓库。</p><div class=diagram-preview data-diagram-preview><pre class=mermaid>flowchart TD
+    A{{&#34;⚡ 触发事件&lt;br/&gt;push main · 每日 UTC 19:00 · 手动触发&#34;}}:::trigger
+    B[[&#34;📦 检出私有源码&lt;br/&gt;actions/checkout&#34;]]:::process
+    C[[&#34;🎵 音乐元数据预处理&lt;br/&gt;prepare-music-metadata.mjs&#34;]]:::process
+    OSS_Music[(&#34;☁️ 阿里云 OSS&lt;br/&gt;music/ 音频&#34;)]:::storage
+    GenMusic[&#34;🗂️ assets/generated/music/&lt;br/&gt;tracks / metadata JSON 与封面图&#34;]:::source
+    LocalSrc[&#34;📄 本地源数据&lt;br/&gt;content/ · docs/ · goods.json&lt;br/&gt;leetcode.toml · worklog.json · solutions/&#34;]:::source
+    RemoteSrc[&#34;🔌 构建期远端拉取 (GetRemote)&lt;br/&gt;豆瓣 CSV · 外链 OG · GitHub/HF 源码&#34;]:::external
+    D[[&#34;⚙️ Hugo Extended 构建&lt;br/&gt;hugo --minify + Dart Sass&#34;]]:::process
+    Pub[&#34;📦 public/ 静态产物&lt;br/&gt;HTML 与 /docs/ · sitemap · /feed&lt;br/&gt;index.json · article-reference-index · code-previews&#34;]:::source
+    E[[&#34;🚀 SSH Deploy Key 推送&lt;br/&gt;rsync --delete + .nojekyll&#34;]]:::process
+    F([&#34;🌐 GitHub Pages&lt;br/&gt;1024daniel/1024daniel.github.io&#34;]):::runtime
+
+    A --&gt; B
+    B --&gt; C
+    OSS_Music --&gt;|&#34;ListV2 + Range 2 MiB&#34;| C
+    C --&gt; GenMusic
+    GenMusic --&gt; D
+    LocalSrc --&gt; D
+    RemoteSrc --&gt; D
+    D --&gt; Pub
+    Pub --&gt; E
+    E --&gt; F
+
+    classDef trigger fill:#fef3c7,stroke:#d97706,color:#92400e
+    classDef source fill:#eff6ff,stroke:#3b82f6,color:#1e3a8a
+    classDef process fill:#eef2ff,stroke:#6366f1,color:#312e81
+    classDef storage fill:#ecfdf5,stroke:#10b981,color:#065f46
+    classDef runtime fill:#f0fdfa,stroke:#0d9488,color:#134e4a
+    classDef external fill:#f5f3ff,stroke:#8b5cf6,color:#4c1d95
+  </pre><button class=diagram-preview__open type=button aria-haspopup=dialog aria-label=查看完整流程图 disabled>⛶ 查看完整图</button></div><p><strong>关键数据边界</strong>：</p><ul><li><code>assets/generated/music/</code> 列入 <code>.gitignore</code>，不进入源码仓库，每次构建时按 OSS 最新文件重新生成（若 OSS 无文件则回退本地 <code>static/music/</code>）。</li><li>生产构建下 <code>hugo.toml</code> 中 <code>worklogEditor = false</code>，发布的 <code>/worklog/</code> 页面不包含编辑表单与保存接口。</li><li>构建期 <code>resources.GetRemote</code> 失败时有降级保护（如外链卡片回退域名/URL，代码预览 JSON 写入可读错误信息），避免单点外链中断整站构建。</li></ul><hr><h3 id=32-光影与美食相册数据流oss--fc--rds--manifest--browser>3.2 光影与美食相册数据流（OSS → FC → RDS → Manifest → Browser）</h3><p>相册（<code>album/</code>）与美食（<code>dishes/</code>）采用 <strong>“写入期预处理 + 静态清单直读”</strong> 架构：前端不再直接枚举 OSS 或在浏览器解析 EXIF，而是直接读取由阿里云 FC 维护好的排序 JSON 清单。</p><div class=diagram-preview data-diagram-preview><pre class=mermaid>sequenceDiagram
+    autonumber
+    participant Author as 👤 作者 / 上传端
+    participant OSS as ☁️ 阿里云 OSS
+    participant FC as ⚡ 函数计算 FC3
+    participant RDS as 🗄️ RDS MySQL
+    participant Browser as 🖥️ 浏览器 (oss-album.js)
+
+    rect rgba(100, 149, 237, 0.10)
+        Note over Author,RDS: 路径 A：实时增量同步（上传 / 复制 / 重命名 / 删除）
+        Author-&gt;&gt;OSS: 📤 Put / Copy / Delete album/* 或 dishes/*
+        OSS--&gt;&gt;FC: 🔔 触发 OSS 事件通知
+        FC-&gt;&gt;RDS: 🔒 获取前缀级 Advisory Lock
+        FC-&gt;&gt;OSS: 🔍 HEAD 目标对象（核验当前状态与 ETag）
+        alt 对象已删除 (404)
+            FC-&gt;&gt;RDS: 🗑️ DELETE 对应记录
+        else 对象存在且 ETag 变更或为新图
+            FC-&gt;&gt;OSS: ⬇️ GetObject 下载图片
+            FC-&gt;&gt;FC: 🖼️ Pillow / piexif 解析拍摄时间与宽高
+            FC-&gt;&gt;RDS: 💾 UPSERT 图片元数据 (ETag, sort_time)
+        else ETag 未变化
+            FC-&gt;&gt;FC: ⏭️ 跳过下载与解析
+        end
+        FC-&gt;&gt;RDS: 📋 查询前缀全部记录 (ORDER BY sort_time DESC, id DESC)
+        FC-&gt;&gt;OSS: 📤 PutObject 写入 manifests/{album,dishes}.json
+        FC-&gt;&gt;RDS: 🔓 释放 Advisory Lock
+    end
+
+    rect rgba(147, 112, 219, 0.10)
+        Note over OSS,RDS: 路径 B：定时全量对账（每周一、五 03:00 Asia/Shanghai）
+        FC-&gt;&gt;OSS: 🔄 分页 ListObjects (每页 1000) 扫描 album/ 与 dishes/
+        FC-&gt;&gt;RDS: 🧩 比对全量键与 ETag，补采变更并清理陈旧行
+        FC-&gt;&gt;OSS: ✅ 校验数量一致后重建两份 manifests JSON
+    end
+
+    rect rgba(60, 179, 113, 0.10)
+        Note over OSS,Browser: 路径 C：用户浏览相册（首页 / 相册 / 美食 / oss-album 短代码）
+        Browser-&gt;&gt;Browser: ⚡ 检查 localStorage / sessionStorage 缓存
+        Browser-&gt;&gt;OSS: ⬇️ GET /manifests/{album,dishes}.json
+        OSS--&gt;&gt;Browser: 📄 返回按拍摄时间倒序的 JSON 清单
+        Browser-&gt;&gt;Browser: 🔎 按 prefix / keyword / 时间范围过滤并分批渲染
+        Browser-&gt;&gt;OSS: 🖼️ 视口懒加载图片，点击由 view-image.js 放大
+    end
+  </pre><button class=diagram-preview__open type=button aria-haspopup=dialog aria-label=查看完整流程图 disabled>⛶ 查看完整图</button></div><p><strong>防递归与一致性设计</strong>：</p><ul><li>清单输出前缀 <code>manifests/</code> 独立于触发前缀 <code>album/</code> 和 <code>dishes/</code>，杜绝写入清单引发递归触发。</li><li>增量事件统一先对 OSS 执行 <code>HEAD</code> 核验最新状态，再按 <code>ETag</code> 决策，能容忍控制台重命名产生的 <code>CopyObject</code> / <code>DeleteObject</code> 乱序投递。</li></ul><hr><h3 id=33-音乐页数据流构建期元数据提取--运行时流式播放>3.3 音乐页数据流（构建期元数据提取 + 运行时流式播放）</h3><p>为了避免浏览器加载页面时下载大量完整 MP3/FLAC 文件仅用于读取封面和歌词，音乐数据流将<strong>元数据解析前移至构建期</strong>，<strong>音频播放留给运行时直连 OSS</strong>。</p><div class=diagram-preview data-diagram-preview><pre class=mermaid>flowchart TD
+    OSS_Audio[(&#34;☁️ 阿里云 OSS&lt;br/&gt;music/*.mp3 / .flac&#34;)]:::storage
+
+    subgraph BuildTime[&#34;构建期 (prepare-music-metadata.mjs + Hugo)&#34;]
+        FetchHead[[&#34;📡 ListObjectsV2 枚举音频&lt;br/&gt;Range 读取前 2 MiB 头部&#34;]]:::process
+        ParseTag[[&#34;🏷️ 解析 ID3 或 FLAC 元数据&lt;br/&gt;提取标题、封面与歌词&#34;]]:::process
+        GenFiles[&#34;🗂️ assets/generated/music/&lt;br/&gt;tracks / metadata JSON 与封面图&#34;]:::source
+        MusicTpl[[&#34;⚙️ Hugo music.html 模板&lt;br/&gt;合并数据并注入 data-tracks&#34;]]:::process
+        FetchHead --&gt; ParseTag
+        ParseTag --&gt; GenFiles
+        GenFiles --&gt; MusicTpl
+    end
+
+    subgraph Runtime[&#34;浏览器运行时 (/music/)&#34;]
+        Shelf([&#34;💿 唱片架渲染与封面加载&lt;br/&gt;来自 GitHub Pages 静态资源&#34;]):::runtime
+        Player([&#34;🎛️ music-player.js&lt;br/&gt;黑胶唱片机弹窗与同步歌词&#34;]):::runtime
+        AudioEl([&#34;🔊 HTML5 audio (preload=metadata)&lt;br/&gt;直接流式拉取 OSS 音频&#34;]):::runtime
+        Shelf --&gt; Player
+        Player --&gt; AudioEl
+    end
+
+    OSS_Audio --&gt;|&#34;构建期仅读头部&#34;| FetchHead
+    MusicTpl --&gt;|&#34;静态 HTML 与封面&#34;| Shelf
+    AudioEl --&gt;|&#34;运行时 Range 流式播放&#34;| OSS_Audio
+
+    classDef source fill:#eff6ff,stroke:#3b82f6,color:#1e3a8a
+    classDef process fill:#eef2ff,stroke:#6366f1,color:#312e81
+    classDef storage fill:#ecfdf5,stroke:#10b981,color:#065f46
+    classDef runtime fill:#f0fdfa,stroke:#0d9488,color:#134e4a
+  </pre><button class=diagram-preview__open type=button aria-haspopup=dialog aria-label=查看完整流程图 disabled>⛶ 查看完整图</button></div><hr><h3 id=34-每日记录worklog双模式数据流>3.4 每日记录（Worklog）双模式数据流</h3><p><code>/worklog/</code> 是站内唯一具备“<strong>本地可读写、线上纯静态只读</strong>”双形态的功能模块，唯一事实来源（Source of Truth）是受 Git 管理的 <code>static/data/worklog.json</code>。</p><div class=diagram-preview data-diagram-preview><pre class=mermaid>sequenceDiagram
+    autonumber
+    participant Browser as 🖥️ 浏览器 (/worklog/)
+    participant Proxy as 🔒 worklog-server.py (127.0.0.1:1313)
+    participant Hugo as ⚙️ 内部 Hugo Server (Editor=true)
+    participant Disk as 💾 static/data/worklog.json
+
+    rect rgba(100, 149, 237, 0.10)
+        Note over Browser,Disk: 模式 1：本地编辑模式（运行 python3 scripts/worklog-server.py）
+        Browser-&gt;&gt;Proxy: 🌐 GET /worklog/ (校验 Host 仅限 localhost / 127.0.0.1)
+        Proxy-&gt;&gt;Hugo: 🔀 反向代理页面请求
+        Hugo-&gt;&gt;Disk: 📖 os.ReadFile 读取记录并内嵌 wl-initial-data
+        Hugo--&gt;&gt;Proxy: 📄 返回含编辑按钮与 /__worklog/api 入口的页面
+        Proxy--&gt;&gt;Browser: 📤 返回页面 (Cache-Control: no-store)
+
+        Browser-&gt;&gt;Proxy: ⬇️ GET /__worklog/api
+        Proxy-&gt;&gt;Disk: 🔐 加锁读取、校验 Schema v2 并计算 SHA-256 revision
+        Proxy--&gt;&gt;Browser: 📦 返回 data、revision 与 token
+
+        Browser-&gt;&gt;Proxy: ✏️ PUT /__worklog/api (Origin + X-Worklog-Token + data + revision)
+        Proxy-&gt;&gt;Proxy: 🛡️ 校验同源 Origin、Token、体积上限 16 MiB 与字段规范
+        Proxy-&gt;&gt;Disk: 🔍 核对当前文件 revision（冲突返回 409）
+        Proxy-&gt;&gt;Disk: 💾 写临时文件 + fsync + os.replace 原子替换
+        Proxy--&gt;&gt;Browser: ✅ 返回最新 data、revision 与 token
+    end
+
+    rect rgba(140, 150, 165, 0.12)
+        Note over Browser,Disk: 模式 2：线上发布模式（GitHub Pages, worklogEditor=false）
+        Note over Browser,Disk: 🚀 git push 后由 CI 将 worklog.json 编译进静态 HTML；前端仅支持只读浏览与筛选
+    end
+  </pre><button class=diagram-preview__open type=button aria-haspopup=dialog aria-label=查看完整流程图 disabled>⛶ 查看完整图</button></div><hr><h3 id=35-文章富交互搜索与题解管线数据流>3.5 文章富交互、搜索与题解管线数据流</h3><p>博客正文通过 <strong>Hugo Render Hooks + 自定义 Shortcodes + 构建期派生 JSON + 前端渐进增强脚本</strong> 实现全站检索、引用预览、代码侧栏预览、流程图交互、参数树及 LeetCode 题解联动。</p><div class=diagram-preview data-diagram-preview><pre class=mermaid>flowchart TD
+    subgraph Authoring[&#34;写作与脚手架阶段&#34;]
+        LeetCLI[[&#34;🛠️ scripts/hugo-new --kind leetcode&#34;]]:::process
+        LeetAPI[&#34;🔌 leetcode.cn/graphql/&#34;]:::external
+        PostMD[&#34;📝 content/posts/**/*.md&#34;]:::source
+        SolFile[&#34;💻 leetcode/solutions/XXXX/solution.*&#34;]:::source
+        LeetCLI --&gt;|&#34;查询题目元信息&#34;| LeetAPI
+        LeetCLI --&gt;|&#34;生成文章&#34;| PostMD
+        LeetCLI --&gt;|&#34;生成源码&#34;| SolFile
+    end
+
+    subgraph BuildPipeline[&#34;Hugo 构建期转换&#34;]
+        LinkHook{{&#34;🔀 render-link.html 链接分流&#34;}}:::trigger
+        ArtRef[&#34;🔗 article-reference.html&lt;br/&gt;+ article-reference-index.json&#34;]:::source
+        CodePrev[&#34;💻 code-preview-resource.html&lt;br/&gt;Chroma 高亮 → code-previews/{hash}.json&#34;]:::source
+        VideoEmb[&#34;🎬 YouTube / Bilibili 响应式 iframe&#34;]:::source
+        LinkCard[&#34;🃏 link-preview-meta.html&lt;br/&gt;拉取 OG → 静态预览卡片&#34;]:::source
+        MmdHook[[&#34;📊 render-codeblock-mermaid.html&lt;br/&gt;输出 .mermaid 并标记 hasMermaid&#34;]]:::process
+        Shortcodes[[&#34;🧩 自定义短代码&lt;br/&gt;codefile · leetcode-index · param-tree&lt;br/&gt;interactive · oss-album · dir-tree · reference&#34;]]:::process
+        SearchIdx[(&#34;🔍 index.json&lt;br/&gt;全站标题 / 摘要 / 正文 / 标签索引&#34;)]:::storage
+
+        LinkHook --&gt;|&#34;1. 站内文章&#34;| ArtRef
+        LinkHook --&gt;|&#34;2. 代码文件&#34;| CodePrev
+        LinkHook --&gt;|&#34;3. 视频链接&#34;| VideoEmb
+        LinkHook --&gt;|&#34;4. 裸 HTTPS&#34;| LinkCard
+    end
+
+    subgraph BrowserUX[&#34;浏览器运行时增强&#34;]
+        ArtJS([&#34;✨ article-reference.js&lt;br/&gt;悬停浮层与独立引用卡片&#34;]):::runtime
+        CodeJS([&#34;📄 code-preview.js&lt;br/&gt;点击拉取高亮 JSON → 侧栏面板&#34;]):::runtime
+        MmdJS([&#34;🖼️ mermaid-render.js + lightbox&lt;br/&gt;明暗主题联动与全屏缩放&#34;]):::runtime
+        SearchJS([&#34;🔎 search.js&lt;br/&gt;前端关键词与标签即时检索&#34;]):::runtime
+        InterJS([&#34;🎛️ param-tree / oss-album / 交互图&#34;]):::runtime
+    end
+
+    PostMD --&gt; LinkHook
+    PostMD --&gt; MmdHook
+    PostMD --&gt; Shortcodes
+    PostMD --&gt; SearchIdx
+    SolFile --&gt; Shortcodes
+
+    ArtRef --&gt; ArtJS
+    CodePrev --&gt; CodeJS
+    MmdHook --&gt; MmdJS
+    SearchIdx --&gt; SearchJS
+    Shortcodes --&gt; InterJS
+
+    classDef trigger fill:#fef3c7,stroke:#d97706,color:#92400e
+    classDef source fill:#eff6ff,stroke:#3b82f6,color:#1e3a8a
+    classDef process fill:#eef2ff,stroke:#6366f1,color:#312e81
+    classDef storage fill:#ecfdf5,stroke:#10b981,color:#065f46
+    classDef runtime fill:#f0fdfa,stroke:#0d9488,color:#134e4a
+    classDef external fill:#f5f3ff,stroke:#8b5cf6,color:#4c1d95
+  </pre><button class=diagram-preview__open type=button aria-haspopup=dialog aria-label=查看完整流程图 disabled>⛶ 查看完整图</button></div><hr><h3 id=36-附属独立工具流clash--mihomo-规则生成器>3.6 附属独立工具流（Clash / Mihomo 规则生成器）</h3><p>仓库在 <code>static/examples/clash/</code> 中同时维护了一套面向文章示例与个人使用的代理规则生成工具，独立于 Hugo 站点渲染，但可通过站点静态链接与代码预览直接展示：</p><ul><li><strong>输入</strong>：<code>static/examples/clash/claude.yaml</code>（公共分流策略源配置）及私有节点配置（<code>.config/lightsail/</code>）。</li><li><strong>处理</strong>：<code>static/examples/clash/generate_claude_configs.py</code> 按目标客户端差异（Clash Verge、Clash Meta for Android、OpenClash）生成适配配置。</li><li><strong>验证</strong>：<code>scripts/test_claude_configs.py</code> 执行单元测试，校验分流规则顺序、IPv6 保护、无空出口组等约束。</li></ul><hr><h2 id=4-数据存储与缓存边界汇总>4. 数据存储与缓存边界汇总</h2><table><thead><tr><th>数据类型</th><th>权威存储位置 (Source of Truth)</th><th>派生/消费产物</th><th>缓存策略与刷新机制</th></tr></thead><tbody><tr><td>博客文章与工程文档</td><td>Git 私有仓库 <code>content/</code>、<code>docs/</code></td><td>GitHub Pages 静态 HTML（含 <code>/docs/</code>）、<code>/index.json</code>、<code>/article-reference-index.json</code></td><td>随 <code>push main</code> 或每日 CI 重建刷新</td></tr><tr><td>相册 / 美食原图与顺序</td><td>阿里云 OSS (<code>album/</code>, <code>dishes/</code>) + RDS MySQL (<code>album.photos</code>)</td><td>OSS <code>manifests/{album,dishes}.json</code></td><td>上传/删除实时触发 FC 重建；每周一/五 03:00 全量对账；浏览器侧使用 <code>localStorage</code>（首页）或 <code>sessionStorage</code> 30 分钟（专题页）缓存</td></tr><tr><td>音乐曲目、封面与歌词</td><td>阿里云 OSS (<code>music/</code>)</td><td><code>assets/generated/music/*</code>（构建期）+ 页面内嵌 JSON + 静态封面</td><td>每次 CI 构建自动扫描 OSS 重新生成；音频正文由浏览器直接流式拉取</td></tr><tr><td>好物清单</td><td>Git <code>assets/goods/goods.json</code> + <code>.webp</code></td><td>首页与 <code>/goods/</code> 静态 HTML</td><td>随 Git 提交重建</td></tr><tr><td>豆瓣书影音</td><td>外部 GitHub 仓库 <code>1024daniel/doumark-action</code> (<code>book.csv</code>, <code>movie.csv</code>)</td><td>首页与 <code>/books/</code>、<code>/movies/</code> 静态 HTML</td><td>依赖 CI 每日定时任务（UTC 19:00）调用 <code>resources.GetRemote</code> 刷新</td></tr><tr><td>每日记录（日记/事项）</td><td>Git <code>static/data/worklog.json</code></td><td><code>/worklog/</code> 页面内嵌 <code>#wl-initial-data</code></td><td>本地经 <code>worklog-server.py</code> 原子写回文件并带 SHA-256 乐观锁；线上只读，随 <code>git push</code> 更新</td></tr><tr><td>评论互动</td><td>GitHub Discussions (<code>1024daniel/1024daniel.github.io</code>)</td><td>Giscus 嵌入组件</td><td>浏览器按页面 <code>pathname</code> 实时加载</td></tr><tr><td>友圈与说说</td><td>外部服务 <code>cf.edui.fun</code>、<code>me.edui.fun</code></td><td>首页与 <code>/friends/</code> 动态列表</td><td>浏览器实时拉取；友圈数据缓存于 <code>localStorage</code>（按时间戳失效）</td></tr></tbody></table></div></div><script type=module src="/emaction.js?v=2308072"></script><emoji-reaction theme=system class=reaction endpoint=https://api-emaction.immmmm.com reacttargetid=immmmm-architecture></emoji-reaction><div class=clear></div><div class=pagination__title><span class=pagination__title-h>欢迎评论</span><hr></div><div class=giscus></div><script src=https://giscus.app/client.js data-repo=1024daniel/1024daniel.github.io data-repo-id=R_kgDOTXUkwA data-category=Announcements data-category-id=DIC_kwDOTXUkwM4DDcUu data-mapping=pathname data-strict=1 data-reactions-enabled=1 data-emit-metadata=0 data-input-position=top data-theme=preferred_color_scheme data-lang=zh-CN data-loading=lazy crossorigin=anonymous async></script></div><script>!function(){const n=document.querySelector(".post-toc #TableOfContents");if(!n)return;const s=[...n.querySelectorAll('a[href^="#"]')],e=s.map(e=>{let t=e.getAttribute("href").slice(1);try{t=decodeURIComponent(t)}catch{}const n=document.getElementById(t);return n?{link:e,heading:n}:null}).filter(Boolean);if(!e.length)return;const a=e=>s.forEach(t=>t.classList.toggle("is-active",t===e));let t=!1;const o=()=>{const s=window.innerHeight*.25;let n=e[0];for(const t of e)if(t.heading.getBoundingClientRect().top<=s)n=t;else break;a(n.link),t=!1},i=()=>{t||(window.requestAnimationFrame(o),t=!0)};window.addEventListener("scroll",i,{passive:!0}),window.addEventListener("resize",i),o()}()</script></div><footer class=footer><div class=footer__inner><div class="copyright copyright-font"><span>共 2939 字<br><span id=wowBook></span></span></div><a class=dark-wormhole href=https://www.foreverblog.cn/go.html target=_blank><img src=/wormhole_1.gif alt style=width:auto;height:32px title=穿梭虫洞-随机访问十年之约友链博客> </a><a class=light-wormhole href=https://www.foreverblog.cn/go.html target=_blank><img src=/wormhole_3.gif alt style=width:auto;height:32px title=穿梭虫洞-随机访问十年之约友链博客></a><div class=copyright><span>© 2026 Powered by <a href=https://gohugo.io target=_blank rel=noopener>Hugo</a> Theme by <a href=https://twitter.com/panr target=_blank rel=noopener>Panr</a></span></div></div></footer><script>var wowJSWord=0;const gradeChart=[{minpercent:40,letter:"写完一本我国著名的</br>四大名著了！"},{minpercent:35,letter:"写完一本 东野圭吾 的</br>《白夜行》了！"},{minpercent:34,letter:"写完一本 雨果 的</br>《巴黎圣母院》了！"},{minpercent:32,letter:"写完一本 艾米莉·勃朗特 的</br>《呼啸山庄》了！"},{minpercent:31,letter:"写完一本 阿来 的</br>《尘埃落定》了！"},{minpercent:30,letter:"写完一本 茅盾 的</br>《子夜》了！"},{minpercent:28,letter:"写完一本 张炜 的</br>《古船》了！"},{minpercent:25,letter:"写完一本 钱钟书 的</br>《围城》了！"},{minpercent:23,letter:"写完一本 简·奥斯汀 的</br>《傲慢与偏见》了！"},{minpercent:22,letter:"写完一本 莫泊桑 的</br>《一生》了！"},{minpercent:21,letter:"写完一本 东野圭吾 的</br>《解忧杂货店》了！"},{minpercent:20,letter:"写完一本 巴金 的</br>《寒夜》了！"},{minpercent:19,letter:"写完一本 亚米契斯 的</br>《爱的教育》了！"},{minpercent:18,letter:"写完一本 沈从文 的</br>《边城》了！"},{minpercent:17,letter:"写完一本 马克·吐温 的</br>《汤姆·索亚历险记》了！"},{minpercent:16,letter:"写完一本 曹禺 的</br>《日出》了！"},{minpercent:15,letter:"写完一本 伯内特 的</br>《秘密花园》了！"},{minpercent:14,letter:"写完一本 史铁生 的</br>《宿命的写作》了！"},{minpercent:13,letter:"写完一本 曹禺 的</br>《雷雨》了！"},{minpercent:12,letter:"写完一本 余华 的</br>《活着》了！"},{minpercent:11,letter:"写完一本 鲁迅 的</br>《彷徨》了！"},{minpercent:10,letter:"写完一本 马克·吐温 的</br>《王子与乞丐》了！"},{minpercent:9,letter:"写完一本 林海音 的</br>《城南旧事》了！"},{minpercent:7,letter:"写完一本 鲁迅 的</br>《呐喊》了！"},{minpercent:5,letter:"写完一本 埃克苏佩里 的</br>《小王子》了！"},{minpercent:0,letter:"还在努力更新中..</br>加油！加油啦！"}],getLetterGrade=e=>{const t=gradeChart.find(t=>e>=t.minpercent);return t.letter};document.getElementById("wowBook").innerHTML=getLetterGrade(wowJSWord)</script><script type=text/javascript src=/theme-main-1.js></script><script type=text/javascript src=/lately.min.js></script><script type=text/javascript src=/view-image.js></script><script type=text/javascript src="/oss-album.js?v=260814-1"></script><script type=text/javascript src="/theme-lmm.js?v=230824"></script><script type=text/javascript src=/pangu.min.js></script><script>document.addEventListener("DOMContentLoaded",()=>{pangu.autoSpacingPage()})</script></div><template id=preview-card-content><span class=preview-card__content><span class=preview-card__title data-preview-field=title></span>
+<span class=preview-card__description data-preview-field=description></span>
+<span class=preview-card__meta data-preview-field=meta></span>
+</span><span class=preview-card__media><img class=preview-card__image data-preview-field=image loading=lazy decoding=async alt>
+</span></template><dialog class=diagram-lightbox data-diagram-lightbox aria-label=完整流程图><div class=diagram-lightbox__canvas data-diagram-lightbox-canvas tabindex=0 aria-label=流程图画布，可用加减键缩放、方向键移动><div class=diagram-lightbox__stage data-diagram-lightbox-stage></div></div><div class=diagram-lightbox__toolbar role=group aria-label=流程图缩放控制><button type=button data-diagram-zoom-out aria-label=缩小流程图 title=缩小>
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg>
+</button>
+<output class=diagram-lightbox__scale data-diagram-scale aria-label=流程图缩放比例>100%</output>
+<button type=button data-diagram-zoom-in aria-label=放大流程图 title=放大>
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>
+</button>
+<button type=button data-diagram-fit aria-label=适应全图 title=适应全图>
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg>
+</button>
+<button class=diagram-lightbox__close type=button data-diagram-lightbox-close aria-label=关闭 title=关闭>
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button></div></dialog><script defer src="/diagram-lightbox.js?v=2"></script><script type=module src="/mermaid-render.js?v=2"></script></body></html>

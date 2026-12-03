@@ -1,0 +1,745 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>工程全景架构与数据流交互图</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-muted: #f1f5f9;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --text-muted: #475569;
+      --shadow: 0 6px 24px rgba(15, 23, 42, 0.06);
+
+      --zone-local-bg: #eef2ff;
+      --zone-local-bd: #c7d2fe;
+      --zone-local-fg: #3730a3;
+      --card-local-bg: #ffffff;
+      --card-local-bd: #a5b4fc;
+      --icon-local-bg: #e0e7ff;
+      --icon-local-fg: #4338ca;
+
+      --zone-ci-bg: #fffbeb;
+      --zone-ci-bd: #fde68a;
+      --zone-ci-fg: #92400e;
+      --card-ci-bg: #ffffff;
+      --card-ci-bd: #fcd34d;
+      --icon-ci-bg: #fef3c7;
+      --icon-ci-fg: #b45309;
+
+      --zone-cloud-bg: #ecfdf5;
+      --zone-cloud-bd: #a7f3d0;
+      --zone-cloud-fg: #065f46;
+      --card-cloud-bg: #ffffff;
+      --card-cloud-bd: #6ee7b7;
+      --icon-cloud-bg: #d1fae5;
+      --icon-cloud-fg: #047857;
+
+      --zone-rt-bg: #f0f9ff;
+      --zone-rt-bd: #bae6fd;
+      --zone-rt-fg: #075985;
+      --card-rt-bg: #ffffff;
+      --card-rt-bd: #7dd3fc;
+      --icon-rt-bg: #e0f2fe;
+      --icon-rt-fg: #0369a1;
+
+      --edge: #64748b;
+      --edge-label-bg: #ffffff;
+      --edge-label-bd: #cbd5e1;
+      --edge-label-fg: #334155;
+      --accent: #2563eb;
+      --accent-soft: #dbeafe;
+      --accent-fg: #1d4ed8;
+    }
+
+    html.dark {
+      --bg: #12161d;
+      --surface: #181e28;
+      --surface-muted: #1f2734;
+      --border: #2c3647;
+      --text: #e2e8f0;
+      --text-muted: #94a3b8;
+      --shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+
+      --zone-local-bg: rgba(99, 102, 241, 0.11);
+      --zone-local-bd: rgba(129, 140, 248, 0.35);
+      --zone-local-fg: #c7d2fe;
+      --card-local-bg: #1c2333;
+      --card-local-bd: rgba(129, 140, 248, 0.45);
+      --icon-local-bg: rgba(99, 102, 241, 0.24);
+      --icon-local-fg: #a5b4fc;
+
+      --zone-ci-bg: rgba(245, 158, 11, 0.10);
+      --zone-ci-bd: rgba(251, 191, 36, 0.34);
+      --zone-ci-fg: #fde68a;
+      --card-ci-bg: #23201b;
+      --card-ci-bd: rgba(251, 191, 36, 0.42);
+      --icon-ci-bg: rgba(245, 158, 11, 0.22);
+      --icon-ci-fg: #fcd34d;
+
+      --zone-cloud-bg: rgba(16, 185, 129, 0.10);
+      --zone-cloud-bd: rgba(52, 211, 153, 0.34);
+      --zone-cloud-fg: #a7f3d0;
+      --card-cloud-bg: #172623;
+      --card-cloud-bd: rgba(52, 211, 153, 0.42);
+      --icon-cloud-bg: rgba(16, 185, 129, 0.22);
+      --icon-cloud-fg: #6ee7b7;
+
+      --zone-rt-bg: rgba(14, 165, 233, 0.11);
+      --zone-rt-bd: rgba(56, 189, 248, 0.35);
+      --zone-rt-fg: #bae6fd;
+      --card-rt-bg: #162330;
+      --card-rt-bd: rgba(56, 189, 248, 0.44);
+      --icon-rt-bg: rgba(14, 165, 233, 0.22);
+      --icon-rt-fg: #7dd3fc;
+
+      --edge: #94a3b8;
+      --edge-label-bg: #1e2634;
+      --edge-label-bd: #39465c;
+      --edge-label-fg: #cbd5e1;
+      --accent: #60a5fa;
+      --accent-soft: rgba(59, 130, 246, 0.22);
+      --accent-fg: #93c5fd;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+    }
+
+    .shell {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 8px;
+    }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 9px 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      box-shadow: var(--shadow);
+    }
+
+    .toolbar__title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+    }
+
+    .toolbar__link {
+      margin-left: 4px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-muted);
+      color: var(--text-muted);
+      font-size: 11px;
+      font-weight: 600;
+      text-decoration: none;
+    }
+    .toolbar__link:hover {
+      border-color: var(--accent);
+      color: var(--accent-fg);
+    }
+
+    .toolbar__badge {
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      background: var(--accent-soft);
+      color: var(--accent-fg);
+    }
+
+    .filters {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .filter-btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--surface-muted);
+      color: var(--text-muted);
+      border-radius: 999px;
+      padding: 5px 11px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+
+    .filter-btn:hover {
+      border-color: var(--accent);
+      color: var(--text);
+    }
+
+    .filter-btn.is-active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+
+    .canvas-wrap {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      box-shadow: var(--shadow);
+      overflow: hidden;
+      padding: 8px;
+    }
+
+    svg.arch-svg {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    .zone-box {
+      rx: 14;
+      ry: 14;
+      stroke-width: 1.4;
+      transition: opacity 0.2s ease;
+    }
+    .zone-title {
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+    .zone-sub {
+      font-size: 11px;
+      font-weight: 500;
+      opacity: 0.8;
+    }
+
+    .node {
+      cursor: pointer;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+    .node.is-dim { opacity: 0.22; }
+    .node.is-active .node-card {
+      stroke-width: 2.2;
+      filter: drop-shadow(0 4px 10px rgba(37, 99, 235, 0.18));
+    }
+    .node-card {
+      rx: 12;
+      ry: 12;
+      stroke-width: 1.3;
+      transition: stroke-width 0.18s ease, filter 0.18s ease;
+    }
+    .node-title {
+      font-size: 12.5px;
+      font-weight: 700;
+      fill: var(--text);
+    }
+    .node-desc {
+      font-size: 10.5px;
+      font-weight: 500;
+      fill: var(--text-muted);
+    }
+
+    .edge-group {
+      transition: opacity 0.2s ease;
+    }
+    .edge-group.is-dim { opacity: 0.12; }
+    .edge-path {
+      fill: none;
+      stroke: var(--edge);
+      stroke-width: 1.7;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      transition: stroke 0.2s ease, stroke-width 0.2s ease;
+    }
+    .edge-group.is-highlight .edge-path {
+      stroke: var(--accent);
+      stroke-width: 2.4;
+    }
+    .edge-path.is-dashed {
+      stroke-dasharray: 5 4;
+    }
+    .edge-pill {
+      fill: var(--edge-label-bg);
+      stroke: var(--edge-label-bd);
+      stroke-width: 1;
+      rx: 8;
+      ry: 8;
+    }
+    .edge-group.is-highlight .edge-pill {
+      stroke: var(--accent);
+    }
+    .edge-text {
+      font-size: 10px;
+      font-weight: 600;
+      fill: var(--edge-label-fg);
+      text-anchor: middle;
+      dominant-baseline: central;
+    }
+    .edge-group.is-highlight .edge-text {
+      fill: var(--accent-fg);
+    }
+
+    .status-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 14px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+    .status-bar strong {
+      color: var(--text);
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <div class="toolbar">
+      <div class="toolbar__title">
+        <span>徐徐微风 · 系统全景架构图</span>
+        <span class="toolbar__badge">交互式数据流视角</span>
+        <a class="toolbar__link" href="/diagrams/site-architecture.html" target="_blank" rel="noopener">新标签全屏 ↗</a>
+      </div>
+      <div class="filters" role="tablist" aria-label="按数据流高亮筛选">
+        <button class="filter-btn is-active" type="button" data-flow="all">全部全景</button>
+        <button class="filter-btn" type="button" data-flow="build">构建发布流</button>
+        <button class="filter-btn" type="button" data-flow="album">相册云同步</button>
+        <button class="filter-btn" type="button" data-flow="music">音乐播放流</button>
+        <button class="filter-btn" type="button" data-flow="worklog">每日记录流</button>
+        <button class="filter-btn" type="button" data-flow="interactive">富交互与建题</button>
+      </div>
+    </div>
+
+    <div class="canvas-wrap">
+      <svg class="arch-svg" viewBox="0 0 1120 690" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="徐徐微风工程全景架构与核心数据流图">
+        <defs>
+          <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+            <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="var(--edge)"/>
+          </marker>
+          <marker id="arrow-active" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="var(--accent)"/>
+          </marker>
+        </defs>
+
+        <!-- ZONE 1: Local Source & Tooling -->
+        <g>
+          <rect class="zone-box" x="18" y="16" width="1084" height="126" fill="var(--zone-local-bg)" stroke="var(--zone-local-bd)"/>
+          <text class="zone-title" x="36" y="40" fill="var(--zone-local-fg)">本地开发与源码层</text>
+          <text class="zone-sub" x="1084" y="40" text-anchor="end" fill="var(--zone-local-fg)">Private Git Repo (base)</text>
+        </g>
+
+        <!-- ZONE 2: GitHub Actions CI/CD -->
+        <g>
+          <rect class="zone-box" x="18" y="182" width="1084" height="126" fill="var(--zone-ci-bg)" stroke="var(--zone-ci-bd)"/>
+          <text class="zone-title" x="36" y="206" fill="var(--zone-ci-fg)">构建与发布层</text>
+          <text class="zone-sub" x="1084" y="206" text-anchor="end" fill="var(--zone-ci-fg)">GitHub Actions (.github/workflows/hugo.yml)</text>
+        </g>
+
+        <!-- ZONE 3: Alibaba Cloud Serverless -->
+        <g>
+          <rect class="zone-box" x="18" y="348" width="532" height="324" fill="var(--zone-cloud-bg)" stroke="var(--zone-cloud-bd)"/>
+          <text class="zone-title" x="36" y="372" fill="var(--zone-cloud-fg)">云端媒体与同步层</text>
+          <text class="zone-sub" x="532" y="372" text-anchor="end" fill="var(--zone-cloud-fg)">Alibaba Cloud (cn-hangzhou)</text>
+        </g>
+
+        <!-- ZONE 4: Public Hosting & Browser Runtime -->
+        <g>
+          <rect class="zone-box" x="570" y="348" width="532" height="324" fill="var(--zone-rt-bg)" stroke="var(--zone-rt-bd)"/>
+          <text class="zone-title" x="588" y="372" fill="var(--zone-rt-fg)">公开部署与浏览器运行时</text>
+          <text class="zone-sub" x="1084" y="372" text-anchor="end" fill="var(--zone-rt-fg)">GitHub Pages + Client Runtime</text>
+        </g>
+
+        <!-- ==================== EDGES ==================== -->
+        <!-- Local -> CI -->
+        <g class="edge-group" data-flows="build,worklog,interactive">
+          <path class="edge-path" d="M 155 126 L 155 218" marker-end="url(#arrow)"/>
+          <rect class="edge-pill" x="103" y="156" width="104" height="20"/>
+          <text class="edge-text" x="155" y="166">git push main</text>
+        </g>
+
+        <g class="edge-group" data-flows="build,worklog,interactive">
+          <path class="edge-path" d="M 422 126 L 422 154 L 668 154 L 668 218" marker-end="url(#arrow)"/>
+          <rect class="edge-pill" x="492" y="144" width="112" height="20"/>
+          <text class="edge-text" x="548" y="154">静态资产与模板</text>
+        </g>
+
+        <g class="edge-group" data-flows="build,interactive">
+          <path class="edge-path" d="M 688 126 L 688 218" marker-end="url(#arrow)"/>
+        </g>
+
+        <!-- CI internal pipeline -->
+        <g class="edge-group" data-flows="build,music">
+          <path class="edge-path" d="M 274 256 L 306 256" marker-end="url(#arrow)"/>
+        </g>
+        <g class="edge-group" data-flows="build,music">
+          <path class="edge-path" d="M 544 256 L 576 256" marker-end="url(#arrow)"/>
+        </g>
+        <g class="edge-group" data-flows="build,music,worklog,interactive">
+          <path class="edge-path" d="M 814 256 L 846 256" marker-end="url(#arrow)"/>
+        </g>
+
+        <!-- MusicPre -> OSS (Range 2 MiB) -->
+        <g class="edge-group" data-flows="build,music">
+          <path class="edge-path" d="M 425 294 L 425 328 L 284 328 L 284 394" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+          <rect class="edge-pill" x="282" y="318" width="140" height="20"/>
+          <text class="edge-text" x="352" y="328">ListV2 + Range 2 MiB</text>
+        </g>
+
+        <!-- HugoBuild -> External Services (GetRemote) -->
+        <g class="edge-group" data-flows="build,interactive">
+          <path class="edge-path is-dashed" d="M 695 294 L 695 328 L 1076 328 L 1076 616 L 1054 616" marker-end="url(#arrow)"/>
+          <rect class="edge-pill" x="712" y="318" width="144" height="20"/>
+          <text class="edge-text" x="784" y="328">GetRemote (豆瓣 / OG)</text>
+        </g>
+
+        <!-- Publish -> GitHub Pages -->
+        <g class="edge-group" data-flows="build,music,worklog,interactive">
+          <path class="edge-path" d="M 965 294 L 965 324 L 836 324 L 836 394" marker-end="url(#arrow)"/>
+          <rect class="edge-pill" x="886" y="314" width="100" height="20"/>
+          <text class="edge-text" x="936" y="324">推送静态产物</text>
+        </g>
+
+        <!-- Cloud internal: OSS <-> FC <-> RDS -->
+        <g class="edge-group" data-flows="album">
+          <path class="edge-path" d="M 284 470 L 284 500" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+          <rect class="edge-pill" x="198" y="475" width="172" height="20"/>
+          <text class="edge-text" x="284" y="485">OSS 事件触发 / 回写清单</text>
+        </g>
+
+        <g class="edge-group" data-flows="album">
+          <path class="edge-path" d="M 284 568 L 284 596" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+          <rect class="edge-pill" x="206" y="572" width="156" height="20"/>
+          <text class="edge-text" x="284" y="582">VPC 读写与咨询锁</text>
+        </g>
+
+        <!-- Runtime internal: Pages -> Browser <-> External -->
+        <g class="edge-group" data-flows="build,album,music,worklog,interactive">
+          <path class="edge-path" d="M 836 470 L 836 498" marker-end="url(#arrow)"/>
+          <rect class="edge-pill" x="772" y="474" width="128" height="20"/>
+          <text class="edge-text" x="836" y="484">HTML / JS / 索引</text>
+        </g>
+
+        <g class="edge-group" data-flows="interactive">
+          <path class="edge-path" d="M 836 568 L 836 596" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+          <rect class="edge-pill" x="760" y="572" width="152" height="20"/>
+          <text class="edge-text" x="836" y="582">评论 / 友圈 / 字体 / 统计</text>
+        </g>
+
+        <!-- Cross Cloud <-> Runtime: Browser -> OSS -->
+        <g class="edge-group" data-flows="album,music">
+          <path class="edge-path" d="M 616 532 L 560 532 L 560 432 L 510 432" marker-end="url(#arrow)"/>
+          <rect class="edge-pill" x="486" y="474" width="148" height="20"/>
+          <text class="edge-text" x="560" y="484">清单 / 照片 / 音频流</text>
+        </g>
+
+        <!-- Local Tools -> Browser (Worklog loopback) & External (LeetCode GraphQL) -->
+        <g class="edge-group" data-flows="worklog">
+          <path class="edge-path is-dashed" d="M 965 126 L 965 164 L 1094 164 L 1094 532 L 1054 532" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+          <rect class="edge-pill" x="942" y="154" width="142" height="20"/>
+          <text class="edge-text" x="1013" y="164">本地 Worklog 回环读写</text>
+        </g>
+
+        <g class="edge-group" data-flows="interactive">
+          <path class="edge-path is-dashed" d="M 1020 126 L 1020 140 L 1106 140 L 1106 636 L 1054 636" marker-end="url(#arrow)"/>
+        </g>
+
+        <!-- ==================== NODES ==================== -->
+        <!-- LOCAL ZONE CARDS (4 cards, y=54, h=72) -->
+        <g class="node" data-id="content" data-flows="build,interactive" data-info="内容与文档源：博客文章位于 content/posts/，工程文档 docs/ 通过 hugo.toml 的 module.mounts 挂载至 /docs/。">
+          <rect class="node-card" x="36" y="54" width="238" height="72" fill="var(--card-local-bg)" stroke="var(--card-local-bd)"/>
+          <rect x="48" y="68" width="40" height="40" rx="10" fill="var(--icon-local-bg)"/>
+          <!-- FileText icon -->
+          <g transform="translate(56, 76)" stroke="var(--icon-local-fg)" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+            <polyline points="14 2 14 8 20 8"/>
+            <line x1="16" y1="13" x2="8" y2="13"/>
+            <line x1="16" y1="17" x2="8" y2="17"/>
+          </g>
+          <text class="node-title" x="98" y="84">内容与文档源</text>
+          <text class="node-desc" x="98" y="102">content/ · docs/ (/docs/)</text>
+        </g>
+
+        <g class="node" data-id="assets" data-flows="build,worklog,interactive" data-info="静态与管道资源：含 assets/ (goods.json, leetcode.toml, param-tree)、static/ (worklog.json, diagrams) 与 leetcode/solutions/。">
+          <rect class="node-card" x="303" y="54" width="238" height="72" fill="var(--card-local-bg)" stroke="var(--card-local-bd)"/>
+          <rect x="315" y="68" width="40" height="40" rx="10" fill="var(--icon-local-bg)"/>
+          <!-- Package / Layers icon -->
+          <g transform="translate(323, 76)" stroke="var(--icon-local-fg)" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="12 2 2 7 12 12 22 7 12 2"/>
+            <polyline points="2 17 12 22 22 17"/>
+            <polyline points="2 12 12 17 22 12"/>
+          </g>
+          <text class="node-title" x="365" y="84">静态与题解资源</text>
+          <text class="node-desc" x="365" y="102">assets/ · static/ · solutions/</text>
+        </g>
+
+        <g class="node" data-id="templates" data-flows="build,interactive" data-info="模板与主题层：layouts/ 站点覆写短代码与 themes/hello-friend/ 定制模板、Render Hooks 及全站静态 JS/CSS。">
+          <rect class="node-card" x="570" y="54" width="238" height="72" fill="var(--card-local-bg)" stroke="var(--card-local-bd)"/>
+          <rect x="582" y="68" width="40" height="40" rx="10" fill="var(--icon-local-bg)"/>
+          <!-- Layout Grid icon -->
+          <g transform="translate(590, 76)" stroke="var(--icon-local-fg)" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="18" height="18" rx="2"/>
+            <line x1="3" y1="9" x2="21" y2="9"/>
+            <line x1="9" y1="21" x2="9" y2="9"/>
+          </g>
+          <text class="node-title" x="632" y="84">模板与主题层</text>
+          <text class="node-desc" x="632" y="102">layouts/ · themes/hello-friend/</text>
+        </g>
+
+        <g class="node" data-id="tools" data-flows="worklog,interactive" data-info="本地工具脚本：scripts/hugo-new（LeetCode GraphQL 建题）、scripts/worklog-server.py（127.0.0.1 回环编辑代理）及 Clash 规则生成器。">
+          <rect class="node-card" x="837" y="54" width="247" height="72" fill="var(--card-local-bg)" stroke="var(--card-local-bd)"/>
+          <rect x="849" y="68" width="40" height="40" rx="10" fill="var(--icon-local-bg)"/>
+          <!-- Terminal icon -->
+          <g transform="translate(857, 76)" stroke="var(--icon-local-fg)" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="4 17 10 11 4 5"/>
+            <line x1="12" y1="19" x2="20" y2="19"/>
+          </g>
+          <text class="node-title" x="899" y="84">本地开发工具</text>
+          <text class="node-desc" x="899" y="102">hugo-new · worklog-server</text>
+        </g>
+
+        <!-- CI/CD ZONE CARDS (4 cards, y=220, h=72) -->
+        <g class="node" data-id="trigger" data-flows="build,music,worklog,interactive" data-info="GitHub Actions 触发器：支持 push main、每日 UTC 19:00（北京时间 03:00）定时重建以及 workflow_dispatch 手动触发。">
+          <rect class="node-card" x="36" y="220" width="238" height="72" fill="var(--card-ci-bg)" stroke="var(--card-ci-bd)"/>
+          <rect x="48" y="234" width="40" height="40" rx="10" fill="var(--icon-ci-bg)"/>
+          <!-- Zap icon -->
+          <g transform="translate(56, 242)" stroke="var(--icon-ci-fg)" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+          </g>
+          <text class="node-title" x="98" y="250">CI 触发器</text>
+          <text class="node-desc" x="98" y="268">push · cron 19:00 UTC</text>
+        </g>
+
+        <g class="node" data-id="musicpre" data-flows="build,music" data-info="音乐元数据预处理：prepare-music-metadata.mjs 仅拉取 OSS 音频前 2 MiB 头部解析 ID3/FLAC 封面和歌词至 assets/generated/music/。">
+          <rect class="node-card" x="306" y="220" width="238" height="72" fill="var(--card-ci-bg)" stroke="var(--card-ci-bd)"/>
+          <rect x="318" y="234" width="40" height="40" rx="10" fill="var(--icon-ci-bg)"/>
+          <!-- Music icon -->
+          <g transform="translate(326, 242)" stroke="var(--icon-ci-fg)" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 18V5l12-2v13"/>
+            <circle cx="6" cy="18" r="3"/>
+            <circle cx="18" cy="16" r="3"/>
+          </g>
+          <text class="node-title" x="368" y="250">音乐元数据提取</text>
+          <text class="node-desc" x="368" y="268">prepare-music-metadata.mjs</text>
+        </g>
+
+        <g class="node" data-id="hugobuild" data-flows="build,music,worklog,interactive" data-info="Hugo Extended 0.161.1 + Dart Sass：编译 Markdown、Render Hooks、短代码，生成 index.json、引用索引与代码高亮预览 JSON。">
+          <rect class="node-card" x="576" y="220" width="238" height="72" fill="var(--card-ci-bg)" stroke="var(--card-ci-bd)"/>
+          <rect x="588" y="234" width="40" height="40" rx="10" fill="var(--icon-ci-bg)"/>
+          <!-- Cog / Cpu icon -->
+          <g transform="translate(596, 242)" stroke="var(--icon-ci-fg)" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="4" width="16" height="16" rx="2"/>
+            <rect x="9" y="9" width="6" height="6"/>
+            <line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/>
+            <line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/>
+            <line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/>
+            <line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/>
+          </g>
+          <text class="node-title" x="638" y="250">Hugo Extended 构建</text>
+          <text class="node-desc" x="638" y="268">hugo --minify · Dart Sass</text>
+        </g>
+
+        <g class="node" data-id="publish" data-flows="build,music,worklog,interactive" data-info="静态产物发布：通过 SSH Deploy Key 将 public/ 与 .nojekyll 增量同步推送到公开仓库 1024daniel/1024daniel.github.io。">
+          <rect class="node-card" x="846" y="220" width="238" height="72" fill="var(--card-ci-bg)" stroke="var(--card-ci-bd)"/>
+          <rect x="858" y="234" width="40" height="40" rx="10" fill="var(--icon-ci-bg)"/>
+          <!-- Rocket / Send icon -->
+          <g transform="translate(866, 242)" stroke="var(--icon-ci-fg)" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/>
+            <path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/>
+            <path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"/>
+            <path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/>
+          </g>
+          <text class="node-title" x="908" y="250">SSH Deploy 推送</text>
+          <text class="node-desc" x="908" y="268">rsync public/ + .nojekyll</text>
+        </g>
+
+        <!-- CLOUD ZONE CARDS (3 stacked wide cards) -->
+        <g class="node" data-id="oss" data-flows="build,album,music" data-info="阿里云 OSS (1024daniel)：存储 album/、dishes/ 原图、manifests/*.json 排序清单以及 music/ 音频文件。">
+          <rect class="node-card" x="58" y="396" width="452" height="72" fill="var(--card-cloud-bg)" stroke="var(--card-cloud-bd)"/>
+          <rect x="72" y="410" width="42" height="42" rx="11" fill="var(--icon-cloud-bg)"/>
+          <!-- Cloud icon -->
+          <g transform="translate(81, 419)" stroke="var(--icon-cloud-fg)" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>
+          </g>
+          <text class="node-title" x="128" y="427">阿里云 OSS 对象存储 (1024daniel)</text>
+          <text class="node-desc" x="128" y="446">album/ · dishes/ · manifests/{album,dishes}.json · music/</text>
+        </g>
+
+        <g class="node" data-id="fc" data-flows="album" data-info="阿里云函数计算 FC3 (oss-photo-sync, Python 3.12)：VPC 内网运行，响应 OSS 事件并按周一/五 03:00 定时全量对账，提取 EXIF 并生成排序清单。">
+          <rect class="node-card" x="58" y="500" width="452" height="68" fill="var(--card-cloud-bg)" stroke="var(--card-cloud-bd)"/>
+          <rect x="72" y="513" width="42" height="42" rx="11" fill="var(--icon-cloud-bg)"/>
+          <!-- Server / Function icon -->
+          <g transform="translate(81, 522)" stroke="var(--icon-cloud-fg)" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="3" width="20" height="8" rx="2"/>
+            <rect x="2" y="13" width="20" height="8" rx="2"/>
+            <line x1="6" y1="7" x2="6.01" y2="7"/>
+            <line x1="6" y1="17" x2="6.01" y2="17"/>
+          </g>
+          <text class="node-title" x="128" y="530">阿里云函数计算 FC3 (oss-photo-sync)</text>
+          <text class="node-desc" x="128" y="549">Python 3.12 · HEAD/ETag 增量同步 + 周一/五 03:00 全量对账</text>
+        </g>
+
+        <g class="node" data-id="rds" data-flows="album" data-info="阿里云 RDS MySQL Serverless (VPC)：维护 album.photos 元数据表（ETag、拍摄时间、sort_time）并提供前缀级 Advisory Lock。">
+          <rect class="node-card" x="58" y="596" width="452" height="64" fill="var(--card-cloud-bg)" stroke="var(--card-cloud-bd)"/>
+          <rect x="72" y="607" width="42" height="42" rx="11" fill="var(--icon-cloud-bg)"/>
+          <!-- Database icon -->
+          <g transform="translate(81, 616)" stroke="var(--icon-cloud-fg)" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round">
+            <ellipse cx="12" cy="5" rx="9" ry="3"/>
+            <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/>
+            <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/>
+          </g>
+          <text class="node-title" x="128" y="624">阿里云 RDS MySQL (VPC 内网)</text>
+          <text class="node-desc" x="128" y="643">album.photos (ETag / EXIF / sort_time) · Advisory Lock</text>
+        </g>
+
+        <!-- RUNTIME ZONE CARDS (3 stacked wide cards) -->
+        <g class="node" data-id="pages" data-flows="build,album,music,worklog,interactive" data-info="GitHub Pages (https://1024daniel.github.io/)：公开静态托管全部 HTML、CSS/JS、全站索引 JSON、封面图与 /docs/ 文档。">
+          <rect class="node-card" x="616" y="396" width="438" height="72" fill="var(--card-rt-bg)" stroke="var(--card-rt-bd)"/>
+          <rect x="630" y="410" width="42" height="42" rx="11" fill="var(--icon-rt-bg)"/>
+          <!-- Globe icon -->
+          <g transform="translate(639, 419)" stroke="var(--icon-rt-fg)" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"/>
+            <line x1="2" y1="12" x2="22" y2="12"/>
+            <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+          </g>
+          <text class="node-title" x="686" y="427">GitHub Pages 静态站点</text>
+          <text class="node-desc" x="686" y="446">1024daniel.github.io · HTML / index.json / /docs/</text>
+        </g>
+
+        <g class="node" data-id="browser" data-flows="build,album,music,worklog,interactive" data-info="浏览器运行时：运行 quicklink、search.js、oss-album.js、music-player.js、mermaid-render.js、article-reference.js、code-preview.js 与 worklog.js。">
+          <rect class="node-card" x="616" y="500" width="438" height="68" fill="var(--card-rt-bg)" stroke="var(--card-rt-bd)"/>
+          <rect x="630" y="513" width="42" height="42" rx="11" fill="var(--icon-rt-bg)"/>
+          <!-- Monitor icon -->
+          <g transform="translate(639, 522)" stroke="var(--icon-rt-fg)" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="3" width="20" height="14" rx="2"/>
+            <line x1="8" y1="21" x2="16" y2="21"/>
+            <line x1="12" y1="17" x2="12" y2="21"/>
+          </g>
+          <text class="node-title" x="686" y="530">用户浏览器运行时</text>
+          <text class="node-desc" x="686" y="549">search · oss-album · music · mermaid · code-preview · worklog</text>
+        </g>
+
+        <g class="node" data-id="external" data-flows="build,interactive" data-info="第三方与外链服务：Giscus (GitHub Discussions 评论)、doumark 豆瓣 CSV、Memos/友圈、views 统计、jsDelivr 字体及 leetcode.cn GraphQL。">
+          <rect class="node-card" x="616" y="596" width="438" height="64" fill="var(--card-rt-bg)" stroke="var(--card-rt-bd)"/>
+          <rect x="630" y="607" width="42" height="42" rx="11" fill="var(--icon-rt-bg)"/>
+          <!-- Share / Network icon -->
+          <g transform="translate(639, 616)" stroke="var(--icon-rt-fg)" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="18" cy="5" r="3"/>
+            <circle cx="6" cy="12" r="3"/>
+            <circle cx="18" cy="19" r="3"/>
+            <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/>
+            <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>
+          </g>
+          <text class="node-title" x="686" y="624">第三方与外链服务</text>
+          <text class="node-desc" x="686" y="643">Giscus · 豆瓣 CSV · Memos / 友圈 · jsDelivr · leetcode.cn</text>
+        </g>
+      </svg>
+    </div>
+
+    <div class="status-bar" id="status-bar">
+      <span id="status-text"><strong>提示：</strong>点击上方数据流标签按链路高亮，或点击任意架构卡片查看组件职责。</span>
+      <span id="status-flow">当前视角：全部全景</span>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const flowDescriptions = {
+        all: ['全部全景', '展示本地开发、GitHub Actions 构建发布、阿里云 Serverless 媒体管线与浏览器运行时的完整关系。'],
+        build: ['构建发布流', '源码推送或每日定时触发 CI → 提取 OSS 音乐头部 → Hugo 聚合本地与远端数据 → SSH 推送至 GitHub Pages。'],
+        album: ['相册云同步', 'OSS 上传/删除触发 FC3 → 获取 RDS 咨询锁并 HEAD/ETag 增量解析 EXIF → 生成 manifests JSON 供浏览器直读。'],
+        music: ['音乐播放流', '构建期仅通过 HTTP Range 拉取 OSS 音频前 2 MiB 提取封面与歌词；运行时浏览器直接流式播放 OSS 音频。'],
+        worklog: ['每日记录流', '本地经 worklog-server.py 回环代理与 SHA-256 乐观锁原子写回 static/data/worklog.json；线上构建为只读页面。'],
+        interactive: ['富交互与建题', '本地 hugo-new 查询 LeetCode GraphQL；构建期生成搜索/引用/代码高亮 JSON；前端按需增强并接入评论与友圈。']
+      };
+
+      const buttons = [...document.querySelectorAll('.filter-btn')];
+      const nodes = [...document.querySelectorAll('.node')];
+      const edges = [...document.querySelectorAll('.edge-group')];
+      const statusText = document.getElementById('status-text');
+      const statusFlow = document.getElementById('status-flow');
+
+      function applyFlow(flow) {
+        buttons.forEach(btn => btn.classList.toggle('is-active', btn.dataset.flow === flow));
+        const isAll = flow === 'all';
+
+        nodes.forEach(node => {
+          const match = isAll || (node.dataset.flows || '').split(',').includes(flow);
+          node.classList.toggle('is-dim', !match);
+          node.classList.toggle('is-active', !isAll && match);
+        });
+
+        edges.forEach(edge => {
+          const match = isAll || (edge.dataset.flows || '').split(',').includes(flow);
+          edge.classList.toggle('is-dim', !match);
+          edge.classList.toggle('is-highlight', !isAll && match);
+          edge.querySelectorAll('.edge-path').forEach(path => {
+            if (path.hasAttribute('marker-end')) {
+              path.setAttribute('marker-end', !isAll && match ? 'url(#arrow-active)' : 'url(#arrow)');
+            }
+            if (path.hasAttribute('marker-start')) {
+              path.setAttribute('marker-start', !isAll && match ? 'url(#arrow-active)' : 'url(#arrow)');
+            }
+          });
+        });
+
+        const [label, desc] = flowDescriptions[flow] || flowDescriptions.all;
+        statusText.innerHTML = `<strong>${label}：</strong>${desc}`;
+        statusFlow.textContent = `当前视角：${label}`;
+      }
+
+      buttons.forEach(btn => btn.addEventListener('click', () => applyFlow(btn.dataset.flow)));
+
+      nodes.forEach(node => {
+        node.addEventListener('click', () => {
+          const info = node.dataset.info;
+          if (info) statusText.innerHTML = `<strong>组件说明：</strong>${info}`;
+        });
+      });
+
+      // Sync dark mode with parent Hugo page when embedded on same origin.
+      function syncTheme() {
+        let dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+        try {
+          if (window.parent && window.parent !== window && window.parent.document?.body) {
+            dark = window.parent.document.body.classList.contains('dark');
+          }
+        } catch {}
+        document.documentElement.classList.toggle('dark', dark);
+      }
+
+      syncTheme();
+      try {
+        if (window.parent && window.parent !== window && window.parent.document?.body) {
+          new MutationObserver(syncTheme).observe(window.parent.document.body, {
+            attributes: true,
+            attributeFilter: ['class']
+          });
+        }
+      } catch {}
+      window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', syncTheme);
+    })();
+  </script>
+</body>
+</html>
