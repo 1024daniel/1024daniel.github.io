@@ -1,7 +1,7 @@
 # Claude 多客户端配置的唯一编辑源；这不是可直接导入的 Mihomo 配置。
 # Python 3.9+：python3 -m pip install -r requirements.txt
 # 在仓库内运行 python3 generate_claude_configs.py，使用 .config/lightsail/node.yaml 生成三端配置到 .config/lightsail/profiles/。
-# 加 --public 生成不含 Lightsail 的配置到脚本目录；加 --platform verge 可只生成桌面端。
+# 加 --public 生成公开配置到脚本目录；加 --platform verge 可只生成桌面端。
 # 在 Mac、Windows 或 Linux 电脑上生成，再将产物导入对应客户端；目标设备无需运行生成器。
 # 编辑 common.proxy-providers.airport.url，填写自己的 Clash/Mihomo 节点订阅。
 # common 的映射递归合并；clients.<平台>.config 中的数组整体替换，不追加。
@@ -54,14 +54,14 @@ common:
   proxy-groups:
     - name: 节点选择
       type: select
-      # 默认非禁区自动测速；也可选择共用地区组，或手选 airport 中的具体节点（含香港节点）。
+      # 默认使用非禁区自动测速。可手选地区组、airport 订阅节点（含香港节点），以及个人配置中已加载的 Lightsail 和 ISP 节点。
       proxies: [自动选择, 日本节点自动选择, 美国节点自动选择, 新加坡节点自动选择, 台湾节点自动选择]
       use: [airport]
       exclude-type: 'Direct|Compatible|Pass|PassRule'
       empty-fallback: REJECT
 
     # 仅供 ai-clean-domains 与 ai-clean-ips 的业务连接与 DNS 使用。
-    # 公有版使用节点选择。私有版仅启用 ISP 或 Lightsail，回退项（自动选择）作为注释保留，lazy 关闭；私有版节点选择同时包含 AI纯净出口便于手动全机切换。
+    # 公有版使用节点选择。私有版默认走 ISP-Singapore；同时配置美国 ISP 时，在「ISP 线路」选择新加坡或美国出口，只有自建节点时走 Lightsail-Singapore。可选的 Lightsail 直出节点和自动选择列为注释，lazy 关闭。节点选择也可手选 AI纯净出口。
     - name: AI纯净出口
       type: fallback
       empty-fallback: REJECT
@@ -70,7 +70,7 @@ common:
       timeout: 5000
       lazy: true
 
-    # 非 AI、对出口 IP 敏感的服务单独维护。私有版优先用 Lightsail，并保留节点选择自动回退。
+    # 非 AI、对出口 IP 敏感的服务单独维护。私有版优先用 Lightsail-Singapore，并保留节点选择自动回退。
     # 探测只判断连通性，不能识别翻译服务的限流或 IP 风控。
     - name: 服务纯净出口
       type: fallback
@@ -324,6 +324,8 @@ common:
       payload:
         - '56.10.136.252/32'
         - '2406:da18:eeb:9a00:6c3a:5258:28e6:c855/128'
+        - 44.247.94.157/32
+        - '2600:1f14:2433:a400:47e5:79a0:a797:7b6/128'
 
   # 尝试从 IP 连接中识别域名，不改写实际连接目标。
   sniffer:
