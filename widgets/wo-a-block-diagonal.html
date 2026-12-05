@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>wo_a 块对角矩阵与 BMM 等价交互图</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --panel: #1e293b;
+    --border: #334155;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --accent-glow: rgba(56, 189, 248, 0.45);
+    --green: #34d399;
+    --amber: #fbbf24;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    padding: 16px;
+    line-height: 1.5;
+  }
+  .card {
+    max-width: 920px;
+    margin: 0 auto;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px;
+  }
+  .header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+  .title { font-size: 16px; font-weight: 600; }
+  .subtitle { font-size: 12px; color: var(--muted); }
+  .tabs {
+    display: inline-flex;
+    background: var(--bg);
+    padding: 4px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+  }
+  .tab-btn {
+    background: transparent;
+    color: var(--muted);
+    border: none;
+    padding: 6px 12px;
+    border-radius: 6px;
+    font-size: 12px;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .tab-btn.active {
+    background: var(--accent);
+    color: #0f172a;
+    font-weight: 600;
+  }
+  .group-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 16px;
+  }
+  .group-bar span { font-size: 12px; color: var(--muted); margin-right: 4px; }
+  .g-btn {
+    background: var(--bg);
+    color: var(--muted);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 4px 10px;
+    font-size: 12px;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .g-btn:hover { border-color: var(--accent); color: var(--text); }
+  .g-btn.active {
+    background: rgba(56, 189, 248, 0.18);
+    border-color: var(--accent);
+    color: var(--accent);
+    box-shadow: 0 0 8px var(--accent-glow);
+    font-weight: 600;
+  }
+
+  /* 亮线流动箭头 */
+  .flow-arrow {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    color: var(--accent);
+    font-size: 11px;
+    gap: 4px;
+  }
+  .flow-line {
+    width: 38px;
+    height: 3px;
+    background: repeating-linear-gradient(
+      90deg,
+      var(--accent) 0px,
+      var(--accent) 8px,
+      transparent 8px,
+      transparent 14px
+    );
+    background-size: 28px 100%;
+    animation: flowMove 0.8s linear infinite;
+    box-shadow: 0 0 8px var(--accent-glow);
+    border-radius: 2px;
+  }
+  @keyframes flowMove {
+    from { background-position: 0 0; }
+    to { background-position: 28px 0; }
+  }
+
+  /* 视图1：块对角大矩阵 */
+  .bd-stage {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    overflow-x: auto;
+    padding: 10px 4px;
+  }
+  .vec-col {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 96px;
+  }
+  .vec-label {
+    font-size: 11px;
+    color: var(--muted);
+    text-align: center;
+    margin-bottom: 4px;
+  }
+  .vec-cell {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 6px 8px;
+    font-size: 11px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .vec-cell.active {
+    border-color: var(--accent);
+    background: rgba(56, 189, 248, 0.2);
+    color: #fff;
+    box-shadow: 0 0 10px var(--accent-glow);
+    font-weight: 600;
+  }
+  .vec-cell.active-out {
+    border-color: var(--green);
+    background: rgba(52, 211, 153, 0.2);
+    color: #fff;
+    box-shadow: 0 0 10px rgba(52, 211, 153, 0.4);
+    font-weight: 600;
+  }
+  .matrix-wrap { text-align: center; }
+  .matrix-grid {
+    display: grid;
+    grid-template-columns: repeat(8, 42px);
+    grid-template-rows: repeat(8, 34px);
+    gap: 4px;
+    background: rgba(15, 23, 42, 0.7);
+    padding: 8px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+  }
+  .m-cell {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 4px;
+    font-size: 11px;
+    transition: all 0.2s;
+  }
+  .m-zero {
+    color: #475569;
+    border: 1px dashed #263244;
+    background: transparent;
+  }
+  .m-zero.col-hl {
+    border-color: rgba(251, 191, 36, 0.45);
+    color: var(--amber);
+    background: rgba(251, 191, 36, 0.06);
+  }
+  .m-diag {
+    background: rgba(56, 189, 248, 0.14);
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    color: var(--accent);
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .m-diag.active {
+    background: var(--accent);
+    color: #0f172a;
+    border-color: #fff;
+    box-shadow: 0 0 14px var(--accent-glow);
+    transform: scale(1.06);
+  }
+
+  /* 视图2：硬件 BMM */
+  .bmm-stage {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    overflow-x: auto;
+    padding: 8px 4px;
+  }
+  .bmm-rows {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .bmm-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    cursor: pointer;
+    transition: all 0.2s;
+    font-size: 12px;
+  }
+  .bmm-row.active {
+    border-color: var(--accent);
+    background: rgba(56, 189, 248, 0.14);
+    box-shadow: 0 0 12px var(--accent-glow);
+  }
+  .pill {
+    padding: 3px 8px;
+    border-radius: 5px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+  }
+  .pill-x { background: rgba(56, 189, 248, 0.15); color: #7dd3fc; }
+  .pill-w { background: rgba(251, 191, 36, 0.15); color: #fde68a; }
+  .pill-y { background: rgba(52, 211, 153, 0.15); color: #6ee7b7; }
+  .flatten-box {
+    min-width: 130px;
+    padding: 18px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--green);
+    background: rgba(52, 211, 153, 0.1);
+    text-align: center;
+    font-size: 12px;
+  }
+  .flatten-box strong { display: block; color: var(--green); margin-bottom: 4px; }
+
+  /* 底部公式与统计 */
+  .footer {
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+    display: grid;
+    grid-template-columns: 1.5fr 1fr;
+    gap: 12px;
+  }
+  @media (max-width: 680px) { .footer { grid-template-columns: 1fr; } }
+  .formula-box {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-size: 12px;
+  }
+  .formula-title { color: var(--muted); font-size: 11px; margin-bottom: 4px; }
+  .formula-code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: var(--accent);
+    word-break: break-all;
+  }
+  .stats-box {
+    display: flex;
+    gap: 8px;
+  }
+  .stat {
+    flex: 1;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+    text-align: center;
+  }
+  .stat-val { font-size: 15px; font-weight: 700; }
+  .stat-lbl { font-size: 11px; color: var(--muted); }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="header">
+    <div>
+      <div class="title">DeepSeek-V4 <code>wo_a</code> 分组投影等价示意图</div>
+      <div class="subtitle">点击任意分组（Group 0 ~ 7）或切换视图，观察 87.5% 零块如何被硬件 BMM 省去</div>
+    </div>
+    <div class="tabs">
+      <button class="tab-btn active" id="tab-bd" onclick="setMode('bd')">数学等价：块对角大矩阵</button>
+      <button class="tab-btn" id="tab-bmm" onclick="setMode('bmm')">硬件实际：紧凑 BMM</button>
+    </div>
+  </div>
+
+  <div class="group-bar" id="group-bar">
+    <span>高亮分组:</span>
+  </div>
+
+  <!-- 视图 1：块对角矩阵 -->
+  <div id="view-bd" class="bd-stage">
+    <div class="vec-col" id="bd-x"></div>
+    <div class="flow-arrow">
+      <span>×</span>
+      <div class="flow-line"></div>
+    </div>
+    <div class="matrix-wrap">
+      <div class="vec-label">权重 W [16384 × 8192]（8×8 分块，仅对角线 8 块非零）</div>
+      <div class="matrix-grid" id="bd-matrix"></div>
+    </div>
+    <div class="flow-arrow">
+      <span>=</span>
+      <div class="flow-line"></div>
+    </div>
+    <div class="vec-col" id="bd-y"></div>
+  </div>
+
+  <!-- 视图 2：紧凑 BMM -->
+  <div id="view-bmm" class="bmm-stage hidden">
+    <div class="bmm-rows" id="bmm-rows"></div>
+    <div class="flow-arrow">
+      <span>Flatten</span>
+      <div class="flow-line"></div>
+    </div>
+    <div class="flatten-box">
+      <strong>拼接输出 Y</strong>
+      [T, 8, 1024]<br/>↓<br/><strong>[T, 8192]</strong>
+    </div>
+  </div>
+
+  <div class="footer">
+    <div class="formula-box">
+      <div class="formula-title" id="formula-title">当前分组计算展开</div>
+      <div class="formula-code" id="formula-code"></div>
+    </div>
+    <div class="stats-box">
+      <div class="stat">
+        <div class="stat-val" style="color:#f87171;">134.2M</div>
+        <div class="stat-lbl">若稠密 (16384×8192)</div>
+      </div>
+      <div class="stat">
+        <div class="stat-val" style="color:#34d399;">16.7M</div>
+        <div class="stat-lbl">分组 BMM (省 87.5%)</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  let mode = 'bd';
+  let selected = 2;
+  const G = 8;
+
+  function setMode(m) {
+    mode = m;
+    document.getElementById('tab-bd').classList.toggle('active', m === 'bd');
+    document.getElementById('tab-bmm').classList.toggle('active', m === 'bmm');
+    document.getElementById('view-bd').classList.toggle('hidden', m !== 'bd');
+    document.getElementById('view-bmm').classList.toggle('hidden', m !== 'bmm');
+    render();
+  }
+
+  function selectGroup(g) {
+    selected = g;
+    render();
+  }
+
+  function render() {
+    // 分组按钮
+    const bar = document.getElementById('group-bar');
+    bar.innerHTML = '<span>高亮分组:</span>';
+    for (let i = 0; i < G; i++) {
+      const btn = document.createElement('button');
+      btn.className = 'g-btn' + (i === selected ? ' active' : '');
+      btn.textContent = 'G' + i;
+      btn.onclick = () => selectGroup(i);
+      bar.appendChild(btn);
+    }
+
+    // 视图1：X, Matrix, Y
+    const xCol = document.getElementById('bd-x');
+    xCol.innerHTML = '<div class="vec-label">输入 X [T, 16384]</div>';
+    for (let i = 0; i < G; i++) {
+      const el = document.createElement('div');
+      el.className = 'vec-cell' + (i === selected ? ' active' : '');
+      el.innerHTML = `X<sub>${i}</sub> <span style="opacity:.7">(2048)</span>`;
+      el.onclick = () => selectGroup(i);
+      xCol.appendChild(el);
+    }
+
+    const mat = document.getElementById('bd-matrix');
+    mat.innerHTML = '';
+    for (let r = 0; r < G; r++) {
+      for (let c = 0; c < G; c++) {
+        const cell = document.createElement('div');
+        if (r === c) {
+          cell.className = 'm-cell m-diag' + (r === selected ? ' active' : '');
+          cell.innerHTML = `W<sub>${r}</sub>`;
+          cell.onclick = () => selectGroup(r);
+        } else {
+          cell.className = 'm-cell m-zero' + (c === selected ? ' col-hl' : '');
+          cell.textContent = '0';
+        }
+        mat.appendChild(cell);
+      }
+    }
+
+    const yCol = document.getElementById('bd-y');
+    yCol.innerHTML = '<div class="vec-label">输出 Y [T, 8192]</div>';
+    for (let i = 0; i < G; i++) {
+      const el = document.createElement('div');
+      el.className = 'vec-cell' + (i === selected ? ' active-out' : '');
+      el.innerHTML = `Y<sub>${i}</sub> <span style="opacity:.7">(1024)</span>`;
+      el.onclick = () => selectGroup(i);
+      yCol.appendChild(el);
+    }
+
+    // 视图2：BMM 行
+    const bmm = document.getElementById('bmm-rows');
+    bmm.innerHTML = '';
+    for (let i = 0; i < G; i++) {
+      const row = document.createElement('div');
+      row.className = 'bmm-row' + (i === selected ? ' active' : '');
+      row.onclick = () => selectGroup(i);
+      row.innerHTML = `
+        <strong style="width:26px;color:var(--accent);">G${i}</strong>
+        <span class="pill pill-x">X${i} [T, 2048]</span>
+        <span>×</span>
+        <span class="pill pill-w">W${i} [2048, 1024]</span>
+        <div class="flow-line" style="width:24px;opacity:${i === selected ? 1 : 0.35}"></div>
+        <span class="pill pill-y">Y${i} [T, 1024]</span>
+      `;
+      bmm.appendChild(row);
+    }
+
+    // 底部公式
+    const fTitle = document.getElementById('formula-title');
+    const fCode = document.getElementById('formula-code');
+    if (mode === 'bd') {
+      fTitle.textContent = `块对角矩阵第 ${selected} 列内积展开（其余 7 个非对角零块自动消去）`;
+      fCode.textContent = `Y${selected} = X0·0 + ... + X${selected}·W${selected} + ... + X7·0  =  X${selected} [T, 2048] × W${selected} [2048, 1024] → [T, 1024]`;
+    } else {
+      fTitle.textContent = `硬件 Batched MatMul (Batch = 8) 第 ${selected} 个独立切片`;
+      fCode.textContent = `BMM[${selected}]: X[${selected}] (T×2048) @ W[${selected}] (2048×1024) → Y[${selected}] (T×1024)，全程零通信`;
+    }
+  }
+
+  render();
+</script>
+</body>
+</html>
