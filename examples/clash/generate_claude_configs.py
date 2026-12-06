@@ -32,8 +32,8 @@ ISP_FIELDS = ("type", "server", "port", "username", "password")
 IPV6_GUARD = "AND,((RULE-SET,ai-clean-domains),(IP-CIDR6,::/0,no-resolve)),REJECT"
 AI_UDP_GUARD = "AND,((NETWORK,udp),(RULE-SET,ai-clean-domains)),REJECT"
 AI_RULES = ("RULE-SET,ai-clean-domains,AI纯净出口", "RULE-SET,ai-clean-domains,REJECT")
-OTHER_IPV6_GUARD = "AND,((RULE-SET,service-clean-domains),(IP-CIDR6,::/0,no-resolve)),REJECT"
-OTHER_RULES = ("RULE-SET,service-clean-domains,服务纯净出口", "RULE-SET,service-clean-domains,REJECT")
+# 谷歌翻译等出口敏感服务已并入 ai-clean-domains；旧源中残留的独立服务策略直接报错提示迁移。
+LEGACY_SERVICE_MARKERS = ("service-clean-domains", "服务纯净出口")
 PROCESS_GUARDS = (
     "AND,((RULE-SET,claude-processes),(IP-CIDR6,::/0,no-resolve)),REJECT",
     "AND,((NETWORK,udp),(RULE-SET,claude-processes)),REJECT",
@@ -268,8 +268,7 @@ def add_private_choices(config, base_nodes, nodes, isp_node, us_node):
                 provider["payload"].append(address)
         direct_rule = "RULE-SET,direct-ips,DIRECT,no-resolve"
         if direct_rule not in config["rules"]:
-            guard_count = 2 if "service-clean-domains" in config["rule-providers"] else 1
-            config["rules"].insert(guard_count, direct_rule)
+            config["rules"].insert(1, direct_rule)
 
 
 def check_private_paths(node_paths, output_dir):
@@ -315,10 +314,9 @@ def local_services(source, config=None):
             raise ConfigError("local-services.domains 仅接受完整域名，不接受 URL、通配符或规则文本")
         protected_config = source["common"] if config is None else config
         protected_domains = protected_config["rule-providers"]["ai-clean-domains"]["payload"]
-        protected_domains = protected_domains + protected_config["rule-providers"].get("service-clean-domains", {}).get("payload", [])
         if any(domain == d.removeprefix("+.") or
                (d.startswith("+.") and domain.endswith("." + d[2:])) for d in protected_domains):
-            raise ConfigError("local-services.domains 不能将 AI 或其他 IPv4 保护域名设为直连")
+            raise ConfigError("local-services.domains 不能将 ai-clean-domains 中的保护域名设为直连")
         if domain not in domains:
             domains.append(domain)
     for value in services["ipv6-prefixes"]:
@@ -378,7 +376,6 @@ def validate_config(config, name):
     rules = config.get("rules")
     if not isinstance(rules, list) or not rules or any(not isinstance(rule, str) for rule in rules) or rules[0] != IPV6_GUARD or rules[-1] != "MATCH,REJECT":
         raise ConfigError(f"{name}: 必须保留首条 AI IPv6 限制与末尾拒绝兜底")
-    # 旧版 schema-version: 1 可以完全不含其他服务策略；启用后必须保留配套组件。
     dns_policy = config["dns"].get("nameserver-policy", {})
     if not isinstance(dns_policy, dict):
         raise ConfigError(f"{name}: dns.nameserver-policy 必须是映射")
@@ -389,35 +386,10 @@ def validate_config(config, name):
             "AI纯净出口",
             f"{name}: AI 域名 DNS 必须经 AI纯净出口组并过滤 AAAA / HTTPS",
         )
-    if ("service-clean-domains" in config["rule-providers"] or "服务纯净出口" in names
-        or "rule-set:service-clean-domains" in dns_policy
-        or any("service-clean-domains" in rule for rule in rules)):
-        other = config["rule-providers"].get("service-clean-domains", {})
-        payload = other.get("payload")
-        if (other.get("type") != "inline" or other.get("behavior") != "domain"
-            or not isinstance(payload, list) or not payload
-            or any(not isinstance(domain, str) or not domain.strip() for domain in payload)):
-            raise ConfigError(f"{name}: service-clean-domains 需要非空的 inline/domain 字符串集合")
-        if "服务纯净出口" not in names or rules[:2] != [IPV6_GUARD, OTHER_IPV6_GUARD]:
-            raise ConfigError(f"{name}: 其他服务需要服务纯净出口组，以及紧接 AI 限制的目标 IPv6 拒绝规则")
-        try:
-            start = rules.index(OTHER_RULES[0])
-            ai_end = rules.index(AI_RULES[1])
-            later = [rules.index(rule) for rule in (*PROCESS_GUARDS, *PROCESS_RULES, *LEGACY_PROCESS_RULES, "GEOSITE,cn,DIRECT", "GEOIP,private,DIRECT,no-resolve") if rule in rules]
-        except ValueError:
-            raise ConfigError(f"{name}: 其他服务需要保留 AI 和其他域名代理规则") from None
-        if (rules[start:start + 2] != list(OTHER_RULES) or start <= ai_end
-            or any(start + 1 >= index for index in later)
-            or any(rules.count(rule) != 1 for rule in OTHER_RULES)):
-            raise ConfigError(f"{name}: 其他域名代理与拒绝规则必须成对，位于 AI 之后、进程及国内直连之前")
-        validate_clean_ip_dns(
-            dns_policy,
-            "rule-set:service-clean-domains",
-            "服务纯净出口",
-            f"{name}: 其他服务 DNS 必须经服务纯净出口组并过滤 AAAA / HTTPS",
-        )
-        if "geosite:cn" in dns_policy and list(dns_policy).index("rule-set:service-clean-domains") > list(dns_policy).index("geosite:cn"):
-            raise ConfigError(f"{name}: 其他服务 DNS 必须位于国内域名策略之前")
+    if (any(marker in config["rule-providers"] or marker in names for marker in LEGACY_SERVICE_MARKERS)
+        or any(marker in key for key in dns_policy for marker in LEGACY_SERVICE_MARKERS)
+        or any(marker in rule for rule in rules for marker in LEGACY_SERVICE_MARKERS)):
+        raise ConfigError(f"{name}: service-clean-domains / 服务纯净出口已合并，请将其域名移入 ai-clean-domains 并删除相关组、DNS 和规则")
     providers = config.get("proxy-providers", {})
     for provider in providers.values():
         if provider.get("type") == "http":
@@ -565,13 +537,9 @@ def build_config(source, name, lightsail_node=None, isp_node=None, extra_nodes=N
         extras.append(us_node)
     private_nodes = []
     if lightsail_node is not None or isp_node is not None or us_node is not None:
-        preferred_groups = ["AI纯净出口"]
-        if lightsail_node is not None and "service-clean-domains" in config["rule-providers"]:
-            preferred_groups.append("服务纯净出口")
-        for group_name in preferred_groups:
-            group = next((g for g in config["proxy-groups"] if g["name"] == group_name), None)
-            if group is None or group.get("type") != "fallback" or group.get("proxies") != ["节点选择"]:
-                raise ConfigError(f"{name}: 源配置必须包含 {group_name} fallback 组，公有版候选为节点选择")
+        group = next((g for g in config["proxy-groups"] if g["name"] == "AI纯净出口"), None)
+        if group is None or group.get("type") != "fallback" or group.get("proxies") != ["节点选择"]:
+            raise ConfigError(f"{name}: 源配置必须包含 AI纯净出口 fallback 组，公有版候选为节点选择")
         proxies = config.setdefault("proxies", [])
         if not isinstance(proxies, list) or any(not isinstance(p, dict) for p in proxies):
             raise ConfigError(f"{name}: proxies 必须为节点列表")
@@ -604,9 +572,6 @@ def build_config(source, name, lightsail_node=None, isp_node=None, extra_nodes=N
                 primary = isp_node or us_node or lightsail_node
                 group["proxies"] = [primary["name"]]
                 group["lazy"] = False
-            elif group["name"] == "服务纯净出口" and lightsail_node is not None:
-                group["proxies"].insert(0, SINGAPORE_LIGHTSAIL)
-                group["lazy"] = False
             elif group["name"] == "节点选择":
                 group_proxies = group.setdefault("proxies", [])
                 if "AI纯净出口" not in group_proxies:
@@ -629,8 +594,7 @@ def build_config(source, name, lightsail_node=None, isp_node=None, extra_nodes=N
         config["rules"] = [rule for rule in config["rules"] if "IN-PORT,7894" not in rule]
     adapt_direct_processes(config, client["process-rules"], name)
     direct_rules, _ = local_services(source, config)
-    guard_count = 2 if "service-clean-domains" in config["rule-providers"] else 1
-    config["rules"][guard_count:guard_count] = direct_rules
+    config["rules"][1:1] = direct_rules
     return config
 
 

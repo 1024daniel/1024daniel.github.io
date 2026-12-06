@@ -70,16 +70,6 @@ common:
       timeout: 5000
       lazy: true
 
-    # 非 AI、对出口 IP 敏感的服务单独维护。私有版优先用 Lightsail-Singapore，并保留节点选择自动回退。
-    # 探测只判断连通性，不能识别翻译服务的限流或 IP 风控。
-    - name: 服务纯净出口
-      type: fallback
-      empty-fallback: REJECT
-      proxies: [节点选择]
-      interval: 180
-      timeout: 5000
-      lazy: true
-
     # 地区测速组件供节点选择使用；只按订阅名称分类，不验证出口位置。
     # 无该地区候选时由 empty-fallback: REJECT 拒绝，不跨地区回退，也不在 proxies 中放 REJECT（避免冷启动或切网后占首位且屏蔽 max-failed-times 重测）；url / interval / timeout / expected-status 由生成器从 airport.health-check 统一继承。
     - name: 日本节点自动选择
@@ -266,6 +256,19 @@ common:
         - 'static.devin.ai'
         - 'app.devin.ai'
         - 'api.devin.ai'
+        # 非 AI 但对出口 IP 敏感的服务：谷歌翻译。只加入服务专用域名，不将整个 google.com / googleapis.com 纳入。
+        # 探测只判断连通性，不能识别翻译服务的限流或 IP 风控。
+        # Google 翻译网页、翻译接口、网页翻译资源。
+        - 'translate.google.com'
+        - 'translate.google.com.hk'
+        # Chromium 翻译脚本与 Lens 翻译相关接口。
+        # https://chromium.googlesource.com/chromium/src/+/refs/heads/main/components/translate/core/browser/translate_script.cc
+        - 'translate.googleapis.com'
+        - 'translate-pa.googleapis.com'
+        # 翻译页面兼容主机，以及按原网站生成的 *.translate.goog 页面。
+        # https://developers.google.com/search/docs/appearance/ad-network-and-translation
+        - 'translate.googleusercontent.com'
+        - '+.translate.goog'
 
     # AI 服务自有入站 IP 段（IPv4 与 IPv6 共用此名单）；兜底纯 IP 连接或 ECH 无法嗅探域名时的回退。
     # 因 DNS nameserver-policy 仅支持 domain 集合，IP 单独放在同组 ipcidr 集合中；后续其他 AI 自有 IP 直接在此追加。
@@ -280,24 +283,6 @@ common:
         - '153.61.224.0/22'
         - '2607:6bc0::/48'
 
-    # 非 AI 服务共用此名单，业务代理、DNS 与目标 IPv6 限制同步生效。
-    # 只加入服务专用域名，不将整个 google.com / googleapis.com 纳入。
-    service-clean-domains:
-      type: inline
-      behavior: domain
-      payload:
-        # Google 翻译网页、翻译接口、网页翻译资源。
-        - 'translate.google.com'
-        - 'translate.google.com.hk'
-        # Chromium 翻译脚本与 Lens 翻译相关接口。
-        # https://chromium.googlesource.com/chromium/src/+/refs/heads/main/components/translate/core/browser/translate_script.cc
-        - 'translate.googleapis.com'
-        - 'translate-pa.googleapis.com'
-        # 翻译页面兼容主机，以及按原网站生成的 *.translate.goog 页面。
-        # https://developers.google.com/search/docs/appearance/ad-network-and-translation
-        - 'translate.googleusercontent.com'
-        - '+.translate.goog'
-
     # private 地址库虽包含回环 IP，但后置 GEOIP 不能替代进程规则之前的回环例外。
     # localhost 在尚无目标 IP 时也需匹配；不能为此把所有私网直连提前。
     loopback:
@@ -308,7 +293,7 @@ common:
         - IP-CIDR,127.0.0.0/8,no-resolve
         - IP-CIDR6,::1/128,no-resolve
     # 自定义域名直连名单；后续只在 payload 追加，不逐条修改 rules。
-    # +. 匹配根域和全部子域；不要加入两个 IPv4 集合中的保护域名。
+    # +. 匹配根域和全部子域；不要加入 ai-clean-domains 中的保护域名。
     direct-domains:
       type: inline
       behavior: domain
@@ -366,23 +351,19 @@ common:
       - https://doh.pub/dns-query
     direct-nameserver-follow-policy: false
 
-    # 两类域名的 DNS 跟随各自业务出口；仅过滤名单内域名的 AAAA / HTTPS。
+    # 纯净出口域名的 DNS 跟随业务出口；仅过滤名单内域名的 AAAA / HTTPS。
     nameserver-policy:
       'rule-set:ai-clean-domains':
         - 'https://1.1.1.1/dns-query#AI纯净出口&disable-ipv6=true&disable-qtype-65=true'
         - 'https://8.8.8.8/dns-query#AI纯净出口&disable-ipv6=true&disable-qtype-65=true'
-      'rule-set:service-clean-domains':
-        - 'https://1.1.1.1/dns-query#服务纯净出口&disable-ipv6=true&disable-qtype-65=true'
-        - 'https://8.8.8.8/dns-query#服务纯净出口&disable-ipv6=true&disable-qtype-65=true'
       'geosite:cn':
         - https://223.5.5.5/dns-query
         - https://doh.pub/dns-query
 
   rules:
     # 仅限制保护域名对应的已知 IPv6 目标；source 为 IPv6 不代表目标或机场出口为 IPv6。
-    # 两个集合各用一条规则，必须先于本地直连及进程代理。
+    # 必须先于本地直连及进程代理。
     - AND,((RULE-SET,ai-clean-domains),(IP-CIDR6,::/0,no-resolve)),REJECT
-    - AND,((RULE-SET,service-clean-domains),(IP-CIDR6,::/0,no-resolve)),REJECT
 
     # 自有服务器的公网 IPv6 前缀不一定命中 GEOIP,private。
     # 服务直连由 local-services 自动插入此处；不要把 ::/0 全部放行。
@@ -394,14 +375,10 @@ common:
     - RULE-SET,direct-ips,DIRECT,no-resolve
     - RULE-SET,loopback,DIRECT
 
-    # 所有已声明 AI 域名共用一个入口；显式拒绝 UDP/QUIC，不依赖代理节点是否支持 UDP。
+    # 所有已声明 AI 及出口敏感服务域名共用一个入口；显式拒绝 UDP/QUIC，不依赖代理节点是否支持 UDP。
     - AND,((NETWORK,udp),(RULE-SET,ai-clean-domains)),REJECT
     - RULE-SET,ai-clean-domains,AI纯净出口
     - RULE-SET,ai-clean-domains,REJECT
-
-    # 谷歌翻译等服务独立选出口；不支持 UDP 时拒绝，避免落入后续直连。
-    - RULE-SET,service-clean-domains,服务纯净出口
-    - RULE-SET,service-clean-domains,REJECT
 
     # AI 自有入站 IP 兜底：防止纯 IP 连接或 ECH 无法嗅探域名时落入机场、走 IPv6 或 UDP/QUIC。
     # IP-CIDR6 / IP-CIDR 前置短路，仅对已有目标 IP 匹配，不触发前置 DNS 解析。
