@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?><feed xmlns="http://www.w3.org/2005/Atom" xml:lang="en-us"><generator uri="https://gohugo.io/" version="0.161.1">Hugo</generator><title type="html">徐徐微风</title><link href="https://1024daniel.github.io/posts/" rel="alternate" type="text/html" title="html"/><link href="https://1024daniel.github.io/posts/index.xml" rel="alternate" type="application/rss+xml" title="rss"/><updated>2026-12-06T04:50:28+00:00</updated><author><name>Daniel Diana</name></author><id>https://1024daniel.github.io/posts/</id><entry><title type="html">DeepSeek-V4 注意力输出投影解析：wo_a 分组低秩投影与并行实现</title><link href="https://1024daniel.github.io/posts/ai/deepseeek/deepseek-v4-wo-a-grouped-projection/" rel="alternate" type="text/html"/><id>https://1024daniel.github.io/posts/ai/deepseeek/deepseek-v4-wo-a-grouped-projection/</id><author><name>Daniel Diana</name></author><published>2026-12-05T00:00:00+00:00</published><updated>2026-12-05T00:00:00+00:00</updated><content type="html"><![CDATA[<blockquote>结合 DeepSeek-V4-Flash 超参、前向执行流、块对角矩阵数学原理与 TP=4 多卡切分，系统拆解注意力输出投影 wo_a / wo_b 的分组低秩设计与工程实现。</blockquote><p>在 DeepSeek-V4 的注意力模块（<code>DeepseekV4Attention</code>）中，输出投影端引入了与输入侧（<code>wq_a</code> / <code>wq_b</code>）对称的**“先分组低秩压缩、再全局融合恢复”**设计：原本单一的稠密输出投影矩阵 $W^O$ 被拆分为 <strong><code>wo_a</code>（分组低秩投影）</strong> 与 <strong><code>wo_b</code>（全局恢复投影）</strong>。</p>
+<?xml version="1.0" encoding="utf-8"?><feed xmlns="http://www.w3.org/2005/Atom" xml:lang="en-us"><generator uri="https://gohugo.io/" version="0.161.1">Hugo</generator><title type="html">徐徐微风</title><link href="https://1024daniel.github.io/posts/" rel="alternate" type="text/html" title="html"/><link href="https://1024daniel.github.io/posts/index.xml" rel="alternate" type="application/rss+xml" title="rss"/><updated>2026-12-14T12:46:11+00:00</updated><author><name>Daniel Diana</name></author><id>https://1024daniel.github.io/posts/</id><entry><title type="html">DeepSeek-V4 注意力输出投影解析：wo_a 分组低秩投影与并行实现</title><link href="https://1024daniel.github.io/posts/ai/deepseek/deepseek-v4-wo-a-grouped-projection/" rel="alternate" type="text/html"/><id>https://1024daniel.github.io/posts/ai/deepseek/deepseek-v4-wo-a-grouped-projection/</id><author><name>Daniel Diana</name></author><published>2026-12-05T00:00:00+00:00</published><updated>2026-12-05T00:00:00+00:00</updated><content type="html"><![CDATA[<blockquote>结合 DeepSeek-V4-Flash 超参、前向执行流、块对角矩阵数学原理与 TP=4 多卡切分，系统拆解注意力输出投影 wo_a / wo_b 的分组低秩设计与工程实现。</blockquote><p>在 DeepSeek-V4 的注意力模块（<code>DeepseekV4Attention</code>）中，输出投影端引入了与输入侧（<code>wq_a</code> / <code>wq_b</code>）对称的**“先分组低秩压缩、再全局融合恢复”**设计：原本单一的稠密输出投影矩阵 $W^O$ 被拆分为 <strong><code>wo_a</code>（分组低秩投影）</strong> 与 <strong><code>wo_b</code>（全局恢复投影）</strong>。</p>
 <p>下文将按<strong>设计动机 → 前向执行流 → 数学本质 → 多卡并行与工程实现</strong>的顺序，拆解这套输出投影结构为何既能压缩显存带宽，又能保住宽中间特征空间并天然契合张量并行（TP）。</p>
 <hr>
 <h2 id="一-核心动机为什么既要拆两步又要分组">一、 核心动机：为什么既要“拆两步”，又要“分组”？</h2>
@@ -643,13 +643,9 @@ document.addEventListener("DOMContentLoaded", () => {
 </div>
 <p>集锦:
 98 【深圳的秋冬 Fantasy Time - rest in peace | 小红书 - 你的生活兴趣社区】 😆 ZJZzPacC2ASETVE 😆 <a class="preview-card link-preview-card" href="https://www.xiaohongshu.com/discovery/item/67892cbf000000001602ce6b?source=webshare&amp;xhsshare=pc_web&amp;xsec_token=ABSS1HEQySEOp8w_EMFzP0x6nqhAieYKTBd9oOma6R1sk=&amp;xsec_source=pc_share" target="_blank" rel="noopener nofollow noreferrer"><span class="preview-card__content">
-      <span class="preview-card__title" data-preview-field="title">Log in - rednote - share, connect, love</span>
-      <span class="preview-card__description" data-preview-field="description">Join rednote and connect with people from around the world</span>
-      <span class="preview-card__meta" data-preview-field="meta">rednote</span>
-</span>
-  <span class="preview-card__media">
-    <img class="preview-card__image" data-preview-field="image" src="https://www.xiaohongshu.com//fe-s10.rednotecdn.com/fe-platform/e6214e4fbfae2cf14d634d4296916e8a5eaefdf4.png" loading="lazy" decoding="async" alt="">
-  </span></a>
+      <span class="preview-card__title" data-preview-field="title">小红书</span>
+      <span class="preview-card__meta" data-preview-field="meta">xiaohongshu.com</span>
+</span></a>
 </p>
 <div class="oss-album-embed">
     <h3 class="oss-album-embed__title">
@@ -942,15 +938,13 @@ document.addEventListener("DOMContentLoaded", () => {
 </span></span></code></pre></div><p>重要的是它返回字节数，而不是某个固定 shape；K、V 的 head dimension 也允许不同。</p>
 <h2 id="3-容量公式与完整数值例">3. 容量公式与完整数值例</h2>
 <p>令 <code>B</code> 为每块 token 数，<code>H</code> 为本 rank 的 KV head 数，<code>Dk/Dv</code> 为 K/V 每个 head 的维度，<code>S</code> 为每元素字节数，<code>L</code> 为本 worker 上的层数。普通未量化 Full attention：</p>
-<p>[
+\[
 P_{layer}=B\times H\times(D_k+D_v)\times S
-]</p>
-<p>在所有层规格相同、只有一个 KV group 的常见情形，一个 block ID 在所有层上对应的总容量为：</p>
-<p>[
+\]<p>在所有层规格相同、只有一个 KV group 的常见情形，一个 block ID 在所有层上对应的总容量为：</p>
+\[
 P_{pool}=L\times P_{layer},\qquad
 N_{blocks}=\left\lfloor\frac{M_{available}}{P_{pool}}\right\rfloor
-]</p>
-<p>实现见 <a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/core/kv_cache_utils.py:930">get_num_blocks:930</a>。这不意味着这些层的内存一定合并成一个张量；它首先是调度器统一分配一个 block ID 所对应的容量成本。</p>
+\]<p>实现见 <a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/core/kv_cache_utils.py:930">get_num_blocks:930</a>。这不意味着这些层的内存一定合并成一个张量；它首先是调度器统一分配一个 block ID 所对应的容量成本。</p>
 <p>取 <code>B=16,H=8,Dk=Dv=128,S=2(BF16),L=32</code>：</p>
 <table>
   <thead>
@@ -1109,11 +1103,10 @@ N_{blocks}=\left\lfloor\frac{M_{available}}{P_{pool}}\right\rfloor
 <p>这一演算只覆盖无额外 padding 的常规布局。<code>page_size_padded</code> 的 strided-view 分支在源码中还有“物理首维必须是 block index”的假设，不能把它泛化成任意 backend 的任意 padding 都受支持；见 <a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/worker/gpu_model_runner.py:6780">gpu_model_runner.py:6780</a>。</p>
 <h2 id="6-block-table-与-slot-mapping读历史-kv-与写新-kv">6. Block table 与 slot mapping：读历史 KV 与写新 KV</h2>
 <p>在不启用 context parallel 的普通情形，令 <code>p</code> 为请求内的 token position：</p>
-<p>[
-i=\lfloor p/B\rfloor,\quad b=block_table[request,i],\quad
+\[
+i=\lfloor p/B\rfloor,\quad b=block\_table[request,i],\quad
 slot=b\times B+(p\bmod B)
-]</p>
-<ul>
+\]<ul>
 <li><code>block_table</code> 回答“请求的第几个逻辑块，实际在哪个物理块”。读取历史 KV 时不要求所有块连续。</li>
 <li><code>slot_mapping</code> 回答“本轮每个新 token 的 K/V 写到哪个槽”。它是 token 位置索引，不是 dtype 字节偏移；head、K/V 与 dtype 的具体寻址由后端完成。</li>
 <li>这些索引随调度变化，不存放在 <code>KVCacheSpec</code> 中。</li>

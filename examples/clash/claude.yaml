@@ -60,15 +60,12 @@ common:
       exclude-type: 'Direct|Compatible|Pass|PassRule'
       empty-fallback: REJECT
 
-    # 仅供 ai-clean-domains 与 ai-clean-ips 的业务连接与 DNS 使用。
-    # 公有版使用节点选择。私有版默认走 ISP-Singapore；同时配置美国 ISP 时，在「ISP 线路」选择新加坡或美国出口，只有自建节点时走 Lightsail-Singapore。可选的 Lightsail 直出节点和自动选择列为注释，lazy 关闭。节点选择也可手选 AI纯净出口。
+    # 仅供 ai-clean-domains 与 ai-clean-ips 的业务连接与 DNS 使用，固定采用手动 select 防止短时抖动触发自动故障转移导致出口 IP 或国家变化。
+    # 公有版使用节点选择。私有版单配新加坡 ISP 时默认走 ISP-Singapore；同时配置美国 ISP 时将 ISP-Oregon 排首位（可手选 ISP-Singapore），随后列出自建 Lightsail 节点；仅配置自建节点时优先将 Lightsail-Singapore 排首位。自动选择保留为注释。节点选择也可手选 AI纯净出口。
     - name: AI纯净出口
-      type: fallback
+      type: select
       empty-fallback: REJECT
       proxies: [节点选择]
-      interval: 180
-      timeout: 5000
-      lazy: true
 
     # 地区测速组件供节点选择使用；只按订阅名称分类，不验证出口位置。
     # 无该地区候选时由 empty-fallback: REJECT 拒绝，不跨地区回退，也不在 proxies 中放 REJECT（避免冷启动或切网后占首位且屏蔽 max-failed-times 重测）；url / interval / timeout / expected-status 由生成器从 airport.health-check 统一继承。
@@ -134,19 +131,28 @@ common:
         # 覆盖插件宿主自身的请求；也会让 VS Code 和其他扩展的连接走 AI纯净出口组。
         - 'PROCESS-NAME,Code.exe'
         - 'PROCESS-NAME,Code - Insiders.exe'
-        # macOS：匹配 Claude.app 内的主程序及 Helper，不依赖固定安装目录。
+        # Windows Antigravity 桌面客户端、CLI 及独立/插件内嵌的 language_server。
+        - 'PROCESS-NAME,Antigravity.exe'
+        - 'PROCESS-NAME,agy.exe'
+        - 'PROCESS-PATH-REGEX,(?i)^[a-z]:\\.*(\.antigravity[^\\]*|\.gemini\\antigravity|\.vscode(-insiders)?\\extensions\\google\.google-antigravity-[^\\]+|(Programs|Program Files|AppData\\Local)\\Antigravity)\\.*language_server[^\\]*\.exe$'
+        # macOS：匹配 Claude.app、Antigravity.app 内的主程序及 Helper，不依赖固定安装目录。
         - 'PROCESS-PATH-REGEX,(?i)^/.*/Claude\.app/Contents/.*$'
         - 'PROCESS-PATH-REGEX,(?i)^/.*/Visual Studio Code( - Insiders)?\.app/Contents/.*$'
+        - 'PROCESS-PATH-REGEX,(?i)^/.*/Antigravity\.app/Contents/.*$'
         # macOS/Linux 原生 CLI；原生安装的启动链接可能解析为以版本号命名的真实文件。
         - 'PROCESS-NAME,claude'
+        - 'PROCESS-NAME,agy'
         - 'PROCESS-PATH-REGEX,^/.*/\.local/share/claude/versions/[^/]+$'
         # macOS Claude Desktop 内置 Claude Code / Cowork 二进制，防止以版本号命名时漏匹配。
         - 'PROCESS-PATH-REGEX,^/.*/Library/Application Support/Claude/claude-code/[^/]+/[^/]+$'
         # VS Code / Insiders / WSL / Remote SSH 默认扩展目录内的官方 CLI。
         - 'PROCESS-PATH-REGEX,^/.*/\.vscode(-server)?(-insiders)?/extensions/anthropic\.claude-code-[^/]+/resources/(native-binary|native-binaries/[^/]+)/claude$'
+        # macOS/Linux Antigravity 独立枢纽及扩展内嵌的 language_server。
+        - 'PROCESS-PATH-REGEX,^/.*/(\.antigravity[^/]*|\.gemini/antigravity|\.vscode(-server)?(-insiders)?/extensions/google\.google-antigravity-[^/]+)/(.*/)?language_server[^/]*$'
         # WSL/SSH 侧 VS Code Server 宿主，包括其其他扩展；需该环境自身运行 Mihomo。
         - 'PROCESS-PATH-REGEX,^/.*/\.vscode-server(-insiders)?/(bin/[^/]+|cli/servers/[^/]+/server)/node$'
         # SSH 反向转发：只匹配本机 ssh/ssh.exe 送入代理端口 7893 的请求。
+        # 共用远端主机时应将远端独享端口（如 127.0.0.1:27893）转发到本机 127.0.0.1:7893，仍可命中此处 IN-PORT,7893。
         # IN-PORT 是代理入站端口，不是目标网站端口；外层 SSH 连接不因这两条规则优先代理。
         # 经此入口转发的其他远端程序也受影响；未进入隧道的连接和原始 UDP 不在此范围。
         - 'AND,((IN-PORT,7893),(PROCESS-NAME,ssh))'
@@ -204,6 +210,10 @@ common:
         - 'daily-cloudcode-pa.sandbox.googleapis.com'
         - 'aicode.googleapis.com'
         - 'antigravity-unleash.goog'
+        - 'jetski-webchannel.googleapis.com'
+        # 保持 Antigravity / Gemini CLI / Code Assist 的 OAuth2 令牌刷新与主业务走同一纯净 IPv4 出口；
+        # 通用 www.googleapis.com 不全局接管，本机/SSH 转发侧由 claude-processes 兜底。
+        - 'oauth2.googleapis.com'
         # Antigravity CLI 与桌面端的专用更新服务。
         - 'antigravity-cli-auto-updater-974169037036.us-central1.run.app'
         - 'antigravity-hub-auto-updater-974169037036.us-central1.run.app'

@@ -128,28 +128,39 @@ def load_private_node(path, expected_name, *legacy_names):
     return node
 
 
-def load_lightsail_node(path):
-    return load_private_node(path, SINGAPORE_LIGHTSAIL, *LEGACY_LIGHTSAIL_NAMES)
+def load_lightsail_nodes(path):
+    data = read_private_yaml(path)
+    if isinstance(data, dict):
+        nodes = [data]
+    elif isinstance(data, list) and data:
+        nodes = data
+    else:
+        raise ConfigError("私有节点文件应为单个 Mihomo 节点或非空节点列表")
+    for item in nodes:
+        if (not isinstance(item, dict) or not isinstance(item.get("name"), str) or not item["name"].strip()
+            or ("clone" not in item and (
+                not isinstance(item.get("type"), str) or not item["type"].strip()
+                or not isinstance(item.get("server"), str) or not item["server"].strip()
+                or type(item.get("port")) is not int or not 1 <= item["port"] <= 65535))):
+            raise ConfigError("node.yaml 中的每个节点需要非空 name、type、server 和整数 port")
+    return nodes
 
 
 def load_isp_node(path):
     return load_private_node(path, SINGAPORE_ISP, "ISP")
 
 
-def load_extra_nodes(path):
-    nodes = read_private_yaml(path)
-    if not isinstance(nodes, list):
-        raise ConfigError("附加节点文件必须是节点列表")
-    return nodes
-
-
-def resolve_extra_nodes(nodes, isp_node):
+def resolve_private_nodes(nodes, isp_node):
+    if nodes is None:
+        return []
+    if isinstance(nodes, dict):
+        nodes = [nodes]
+    elif not isinstance(nodes, list):
+        raise ConfigError("私有节点必须是节点映射或节点列表")
     resolved = []
-    if not isinstance(nodes, list):
-        raise ConfigError("附加节点必须是列表")
     for item in nodes:
         if not isinstance(item, dict) or not isinstance(item.get("name"), str) or not item["name"].strip():
-            raise ConfigError("每个附加节点需要非空 name")
+            raise ConfigError("每个私有节点需要非空 name")
         node = copy.deepcopy(item)
         if "clone" in node:
             if (set(node) != {"name", "clone", "dialer-proxy"} or node["clone"] not in (SINGAPORE_ISP, "ISP")
@@ -159,7 +170,7 @@ def resolve_extra_nodes(nodes, isp_node):
         if (not isinstance(node.get("type"), str) or not node["type"].strip()
             or not isinstance(node.get("server"), str) or not node["server"].strip()
             or type(node.get("port")) is not int or not 1 <= node["port"] <= 65535):
-            raise ConfigError("附加节点需要 type、server 和整数 port")
+            raise ConfigError("私有节点需要 type、server 和整数 port")
         resolved.append(node)
     return resolved
 
@@ -186,25 +197,30 @@ def us_isp_route(value):
     return {**value, "name": US_ISP, "dialer-proxy": OREGON_LIGHTSAIL}
 
 
-def add_private_choices(config, base_nodes, nodes, isp_node, us_node):
+def add_private_choices(config, private_nodes, resolved, isp_node, us_node):
     """Add private choices without changing the default ISP endpoint."""
-    if not base_nodes and not nodes:
+    if not private_nodes:
         return
     proxies = config.setdefault("proxies", [])
     if not isinstance(proxies, list) or any(not isinstance(node, dict) for node in proxies):
         raise ConfigError("proxies 必须为节点列表")
     groups = config["proxy-groups"]
-    known = {p.get("name") for p in proxies + groups} | {"DIRECT", "REJECT", "ISP 线路"}
-    for node in nodes:
+    known = {p.get("name") for p in proxies + groups} | {"DIRECT", "REJECT"}
+    for node in private_nodes:
         if node["name"] in known:
-            raise ConfigError("附加节点名称与已有节点、策略组或保留名称冲突")
+            raise ConfigError("私有节点名称与已有节点、策略组或保留名称冲突")
         known.add(node["name"])
-    proxies.extend(copy.deepcopy(nodes))
+    proxies.extend(copy.deepcopy(private_nodes))
+    if isp_node is not None and "dialer-proxy" in isp_node:
+        dialer = isp_node["dialer-proxy"]
+        known_targets = {p.get("name") for p in proxies + groups}
+        if not isinstance(dialer, str) or dialer not in known_targets:
+            raise ConfigError(f"ISP 节点的 dialer-proxy ({dialer}) 未指向已存在的节点或策略组")
     selector = next(group for group in groups if group["name"] == "节点选择")
-    choices = selector.get("proxies", []) + [node["name"] for node in base_nodes + nodes]
+    choices = selector.get("proxies", []) + [node["name"] for node in private_nodes]
     selector["proxies"] = list(dict.fromkeys(choices))
 
-    routes = ([isp_node["name"]] if isp_node else []) + isp_clone_names(isp_node, nodes)
+    routes = ([isp_node["name"]] if isp_node else []) + isp_clone_names(isp_node, resolved)
     if us_node is not None:
         routes.append(US_ISP)
         by_name = {n["name"]: n for n in proxies}
@@ -212,15 +228,23 @@ def add_private_choices(config, base_nodes, nodes, isp_node, us_node):
             relay = OREGON_LIGHTSAIL if route["name"] == US_ISP else SINGAPORE_LIGHTSAIL
             if route.get("dialer-proxy") != relay or by_name.get(relay, {}).get("type") != "ss":
                 raise ConfigError(f'{route["name"]} 需要同国别的 SS 入口 {relay}')
-    if len(routes) > 1:
-        if any(group["name"] == "ISP 线路" for group in groups):
-            raise ConfigError("已有 ISP 线路策略组，不能自动创建同名组")
-        ai_group = next(group for group in groups if group["name"] == "AI纯净出口")
-        route_group = {"name": "ISP 线路", "type": "select", "proxies": routes}
-        if ai_group.get("url"):
-            route_group["url"] = ai_group["url"]
-        groups.insert(groups.index(ai_group), route_group)
-        ai_group["proxies"] = ["ISP 线路"]
+    if US_ISP in routes:
+        routes = [US_ISP, *(name for name in routes if name != US_ISP)]
+    ai_group = next(group for group in groups if group["name"] == "AI纯净出口")
+    lightsail_choices = [
+        node["name"] for node in resolved
+        if node.get("type") == "ss" and node["name"].casefold().startswith("lightsail-")
+    ]
+    if routes:
+        ai_proxies = [*routes, *lightsail_choices]
+    elif lightsail_choices:
+        if SINGAPORE_LIGHTSAIL in lightsail_choices:
+            ai_proxies = [SINGAPORE_LIGHTSAIL, *(n for n in lightsail_choices if n != SINGAPORE_LIGHTSAIL)]
+        else:
+            ai_proxies = lightsail_choices
+    else:
+        ai_proxies = [resolved[0]["name"]]
+    ai_group["proxies"] = list(dict.fromkeys(ai_proxies))
 
     # Check all static dependencies, including group references, before emitting files.
     graph = {p["name"]: [] for p in proxies + groups}
@@ -249,7 +273,7 @@ def add_private_choices(config, base_nodes, nodes, isp_node, us_node):
         visit(name)
 
     addresses = []
-    for node in base_nodes + nodes:
+    for node in private_nodes:
         if node["type"] == "ss":
             try:
                 address = ipaddress.ip_address(node["server"])
@@ -262,7 +286,7 @@ def add_private_choices(config, base_nodes, nodes, isp_node, us_node):
         })
         if (provider.get("type") != "inline" or provider.get("behavior") != "ipcidr"
             or not isinstance(provider.get("payload"), list)):
-            raise ConfigError("附加 SS 地址需要 direct-ips 使用 inline/ipcidr 列表")
+            raise ConfigError("私有 SS 地址需要 direct-ips 使用 inline/ipcidr 列表")
         for address in addresses:
             if address not in provider["payload"]:
                 provider["payload"].append(address)
@@ -520,34 +544,37 @@ def migrate_node_references(config, nodes, aliases):
             dns[key] = {domain: resolver(value) for domain, value in dns[key].items()}
 
 
-def build_config(source, name, lightsail_node=None, isp_node=None, extra_nodes=None, us_isp_node=None):
+def build_config(source, name, lightsail_nodes=None, isp_node=None, us_isp_node=None):
     client = source["clients"][name]
     config = merge(source["common"], client["config"])
     validate_config(config, name)
     apply_probe_defaults(config)
-    extras = resolve_extra_nodes(extra_nodes if extra_nodes is not None else [], isp_node)
+    resolved = resolve_private_nodes(lightsail_nodes, isp_node)
     us_node = us_isp_route(us_isp_node) if us_isp_node is not None else None
     if us_node is not None:
-        if any(node["name"] == US_ISP for node in extras):
-            raise ConfigError(f"美国 ISP 与附加节点 {US_ISP} 重名；请移除 extra-nodes.yaml 中的旧副本")
+        if any(node["name"] == US_ISP for node in resolved):
+            raise ConfigError(f"美国 ISP 与节点 {US_ISP} 重名；请移除 node.yaml 中的旧副本")
         if isp_node is not None and isp_node.get("type") != "http":
             raise ConfigError("双国 ISP 配置需要新加坡和美国节点都使用 HTTP 代理")
         if isp_node is not None and all(isp_node.get(key) == us_node.get(key) for key in ISP_FIELDS):
             raise ConfigError("新加坡和美国 ISP 的连接参数完全相同；请核对两份线路的网关或认证参数")
-        extras.append(us_node)
-    private_nodes = []
-    if lightsail_node is not None or isp_node is not None or us_node is not None:
+    if resolved or isp_node is not None or us_node is not None:
         group = next((g for g in config["proxy-groups"] if g["name"] == "AI纯净出口"), None)
-        if group is None or group.get("type") != "fallback" or group.get("proxies") != ["节点选择"]:
-            raise ConfigError(f"{name}: 源配置必须包含 AI纯净出口 fallback 组，公有版候选为节点选择")
+        if group is None or group.get("type") != "select" or group.get("proxies") != ["节点选择"]:
+            raise ConfigError(f"{name}: 源配置必须包含 AI纯净出口 select 组，公有版候选为节点选择")
         proxies = config.setdefault("proxies", [])
         if not isinstance(proxies, list) or any(not isinstance(p, dict) for p in proxies):
             raise ConfigError(f"{name}: proxies 必须为节点列表")
         # An explicitly defined node or group that uses a legacy name retains its identity.
-        explicit_names = {p.get("name") for p in proxies + config["proxy-groups"] + extras}
+        source_names = {p.get("name") for p in proxies + config["proxy-groups"]}
         aliases = {}
-        if lightsail_node is not None:
-            lightsail_node = {**lightsail_node, "name": SINGAPORE_LIGHTSAIL}
+        has_singapore = any(node["name"] == SINGAPORE_LIGHTSAIL for node in resolved)
+        for item in resolved:
+            if not has_singapore and item["name"] in LEGACY_LIGHTSAIL_NAMES and item["name"] not in source_names:
+                item["name"] = SINGAPORE_LIGHTSAIL
+                has_singapore = True
+        explicit_names = source_names | {node["name"] for node in resolved}
+        if has_singapore:
             for old_name in LEGACY_LIGHTSAIL_NAMES:
                 if old_name not in explicit_names:
                     aliases[old_name] = SINGAPORE_LIGHTSAIL
@@ -555,29 +582,14 @@ def build_config(source, name, lightsail_node=None, isp_node=None, extra_nodes=N
             isp_node = {**isp_node, "name": SINGAPORE_ISP}
             if "ISP" not in explicit_names:
                 aliases["ISP"] = SINGAPORE_ISP
-        private_nodes = [node for node in (lightsail_node, isp_node) if node is not None]
-        migrate_node_references(config, proxies + private_nodes + extras, aliases)
-        for private_node in private_nodes:
-            node_name = private_node["name"]
-            if any(p.get("name") == node_name for p in proxies + config["proxy-groups"]):
-                raise ConfigError(f"{name}: 已存在名为 {node_name} 的节点或策略组")
-            proxies.append(copy.deepcopy(private_node))
-        if isp_node is not None and "dialer-proxy" in isp_node:
-            dialer = isp_node["dialer-proxy"]
-            known = {p.get("name") for p in proxies + config["proxy-groups"]}
-            if not isinstance(dialer, str) or dialer not in known:
-                raise ConfigError(f"{name}: ISP 节点的 dialer-proxy ({dialer}) 未指向已存在的节点或策略组")
-        for group in config["proxy-groups"]:
-            if group["name"] == "AI纯净出口":
-                primary = isp_node or us_node or lightsail_node
-                group["proxies"] = [primary["name"]]
-                group["lazy"] = False
-            elif group["name"] == "节点选择":
-                group_proxies = group.setdefault("proxies", [])
-                if "AI纯净出口" not in group_proxies:
-                    insert_at = group_proxies.index("自动选择") + 1 if "自动选择" in group_proxies else 0
-                    group_proxies.insert(insert_at, "AI纯净出口")
-    add_private_choices(config, private_nodes, extras, isp_node, us_node)
+        private_nodes = [*resolved, *(n for n in (isp_node, us_node) if n is not None)]
+        migrate_node_references(config, proxies + private_nodes, aliases)
+        selector = next(g for g in config["proxy-groups"] if g["name"] == "节点选择")
+        group_proxies = selector.setdefault("proxies", [])
+        if "AI纯净出口" not in group_proxies:
+            insert_at = group_proxies.index("自动选择") + 1 if "自动选择" in group_proxies else 0
+            group_proxies.insert(insert_at, "AI纯净出口")
+        add_private_choices(config, private_nodes, resolved, isp_node, us_node)
     if name == "openclash":
         if client["process-rules"]:
             raise ConfigError("openclash: 网关配置必须关闭终端进程规则")
@@ -613,7 +625,7 @@ def dump_yaml(value):
     return yaml.safe_dump(value, allow_unicode=True, sort_keys=False, width=120)
 
 
-def dump_profile(config, isp_node, extra_nodes, us_isp_node):
+def dump_profile(config, isp_node, us_isp_node):
     if isp_node is None and us_isp_node is None:
         return dump_yaml(config)
     proxies = config["proxies"]
@@ -621,8 +633,8 @@ def dump_profile(config, isp_node, extra_nodes, us_isp_node):
     # A legacy clone shares its original account even if it uses another entry region.
     country_routes = {}
     if isp_node is not None and isp_node.get("type") == "http":
-        extra_names = {node["name"] for node in extra_nodes or []}
-        clones = isp_clone_names(by_name[SINGAPORE_ISP], (n for n in proxies if n["name"] in extra_names))
+        excluded = {SINGAPORE_ISP, US_ISP} if us_isp_node is not None else {SINGAPORE_ISP}
+        clones = isp_clone_names(by_name[SINGAPORE_ISP], (n for n in proxies if n["name"] not in excluded))
         country_routes["sg"] = [SINGAPORE_ISP, *clones]
     if us_isp_node is not None:
         country_routes["us"] = [US_ISP]
@@ -669,16 +681,16 @@ def dump_profile(config, isp_node, extra_nodes, us_isp_node):
     return yaml.dump(document, Dumper=ProfileDumper, allow_unicode=True, sort_keys=False, width=120)
 
 
-def render_private_fallbacks(config, config_yaml, lightsail_node, extra_nodes):
+def render_private_fallbacks(config, config_yaml, source_proxy_names):
     groups = {group["name"]: group for group in config["proxy-groups"]}
     ai_group = groups.get("AI纯净出口")
     if ai_group is None or not ai_group.get("proxies"):
         return config_yaml  # Earlier sources can omit this group or use only a provider.
-    candidates = [SINGAPORE_LIGHTSAIL] if lightsail_node is not None else []
-    for extra in extra_nodes or []:
-        name = extra["name"]
-        if extra.get("type") == "ss" and name.casefold().startswith("lightsail-"):
-            candidates.append(name)
+    candidates = [
+        node["name"] for node in config.get("proxies") or []
+        if node["name"] not in source_proxy_names
+        and node.get("type") == "ss" and node["name"].casefold().startswith("lightsail-")
+    ]
     # 节点选择已包含 AI纯净出口，备用项使用自动选择以避免循环引用。
     candidates.append("自动选择")
     inactive = [name for name in candidates if name not in ai_group["proxies"]]
@@ -691,10 +703,14 @@ def render_private_fallbacks(config, config_yaml, lightsail_node, extra_nodes):
     return config_yaml.replace(group_yaml, group_yaml.replace(active, active + comments, 1), 1)
 
 
-def generate(source, platforms, lightsail_node=None, isp_node=None, extra_nodes=None, us_isp_node=None):
+def generate(source, platforms, lightsail_nodes=None, isp_node=None, us_isp_node=None):
     outputs = {}
     for name in platforms:
-        config = build_config(source, name, lightsail_node, isp_node, extra_nodes, us_isp_node)
+        source_proxy_names = {
+            p.get("name")
+            for p in (source["common"].get("proxies") or []) + (source["clients"][name]["config"].get("proxies") or [])
+        }
+        config = build_config(source, name, lightsail_nodes, isp_node, us_isp_node)
         description = {
             "verge": "# Clash Verge：导入本地配置，确认 TUN/IPv6 开启且 DNS 覆写关闭。\n",
             "cmfa": "# CMFA：导入本地配置；VPN 授权及网络 IPv6/访问控制仍需客户端设置。\n",
@@ -702,9 +718,9 @@ def generate(source, platforms, lightsail_node=None, isp_node=None, extra_nodes=
         }[name]
         tun = config.get("tun")
         core_version = "1.19.33" if isinstance(tun, dict) and tun.get("dns-mode") else "1.19.28"
-        config_yaml = dump_profile(config, isp_node, extra_nodes, us_isp_node)
-        if lightsail_node is not None or isp_node is not None or extra_nodes or us_isp_node is not None:
-            config_yaml = render_private_fallbacks(config, config_yaml, lightsail_node, extra_nodes)
+        config_yaml = dump_profile(config, isp_node, us_isp_node)
+        if lightsail_nodes or isp_node is not None or us_isp_node is not None:
+            config_yaml = render_private_fallbacks(config, config_yaml, source_proxy_names)
         config_text = HEADER + description + f"# 需要 Mihomo v{core_version}+；机场仅供应节点。\n" + config_yaml
         outputs[CLIENT_FILES[name]] = config_text
         if name == "openclash":
@@ -728,32 +744,30 @@ def generate(source, platforms, lightsail_node=None, isp_node=None, extra_nodes=
 
 def generation_paths(directory, args):
     if args.public:
-        if args.isp_node is not None or args.extra_nodes is not None or args.isp_us_node is not None:
-            raise ConfigError("--public 不能与 --isp-node、--isp-us-node 或 --extra-nodes 同时使用")
-        return None, None, None, None, args.output_dir or directory
+        if args.isp_node is not None or args.isp_us_node is not None:
+            raise ConfigError("--public 不能与 --isp-node 或 --isp-us-node 同时使用")
+        return None, None, None, args.output_dir or directory
 
-    node_path, isp_path, extra_path, output_dir = args.lightsail_node, args.isp_node, args.extra_nodes, args.output_dir
+    node_path, isp_path, output_dir = args.lightsail_node, args.isp_node, args.output_dir
     us_path = args.isp_us_node
     root = directory.parent.parent.parent
     if directory == root / "static/examples/clash" and (root / "hugo.toml").is_file():
         private = root / ".config/lightsail"
         # Preserve existing Lightsail/ISP defaults; do not add new private inputs
         # to a caller that already selects a custom source or primary node.
-        use_extra_default = args.source is None and node_path is None and isp_path is None
+        use_us_default = args.source is None and node_path is None and isp_path is None
         if node_path is None:
             node_path = private / "node.yaml"
             if not node_path.is_file():
                 raise ConfigError(f"缺少默认私有节点 {node_path}；用 --lightsail-node 指定节点，或用 --public 生成无 Lightsail 的配置")
         if isp_path is None and (private / "isp.yaml").is_file():
             isp_path = private / "isp.yaml"
-        if use_extra_default and extra_path is None and us_path is None and (private / "isp-us.yaml").is_file():
+        if use_us_default and us_path is None and (private / "isp-us.yaml").is_file():
             us_path = private / "isp-us.yaml"
-        if extra_path is None and use_extra_default and (private / "extra-nodes.yaml").is_file():
-            extra_path = private / "extra-nodes.yaml"
         output_dir = output_dir or private / "profiles"
-    if any(path is not None for path in (node_path, isp_path, extra_path, us_path)):
-        check_private_paths([node_path, isp_path, extra_path, us_path], output_dir)
-    return node_path, isp_path, extra_path, us_path, output_dir or directory
+    if any(path is not None for path in (node_path, isp_path, us_path)):
+        check_private_paths([node_path, isp_path, us_path], output_dir)
+    return node_path, isp_path, us_path, output_dir or directory
 
 
 def main(argv=None):
@@ -762,31 +776,29 @@ def main(argv=None):
         description="从统一源生成 Clash 配置。仓库内无参数运行时，使用默认私有节点生成三端私有配置。",
         epilog="默认路径按脚本位置定位；命令行传入的相对路径按当前工作目录解析。单独下载脚本时默认生成无私有节点的配置。",
     )
-    parser.add_argument("--source", type=Path, help="唯一源 YAML，默认脚本旁 claude.yaml；显式源不自动加载附加节点")
+    parser.add_argument("--source", type=Path, help="唯一源 YAML，默认脚本旁 claude.yaml；显式源不自动加载美国 ISP")
     parser.add_argument("--platform", choices=["all", *CLIENT_FILES], default="all", help="目标客户端，默认 all")
     parser.add_argument("--output-dir", type=Path, help="产物目录；仓库私有版默认 .config/lightsail/profiles，公开版默认脚本目录")
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--lightsail-node", type=Path, help="私有 Lightsail 节点文件，仓库内默认 .config/lightsail/node.yaml")
+    mode.add_argument("--lightsail-node", type=Path, help="私有 Lightsail/Clash 节点文件（单节点或节点列表），仓库内默认 .config/lightsail/node.yaml")
     mode.add_argument("--public", action="store_true", help="生成不注入私有节点的配置")
     parser.add_argument("--isp-node", type=Path, help="可选私有 ISP 节点文件，仓库内存在 .config/lightsail/isp.yaml 时自动启用")
     parser.add_argument("--isp-us-node", type=Path, help="美国 HTTP ISP 参数。仓库默认调用自动读取可选的 .config/lightsail/isp-us.yaml")
-    parser.add_argument("--extra-nodes", type=Path, help="私有附加节点列表；仓库默认调用自动读取 .config/lightsail/extra-nodes.yaml")
     parser.add_argument("--check", action="store_true", help="只检查生成产物是否与源一致，不写文件")
     args = parser.parse_args(argv)
     try:
-        node_path, isp_path, extra_path, us_path, output_dir = generation_paths(directory, args)
+        node_path, isp_path, us_path, output_dir = generation_paths(directory, args)
         args.source = args.source or directory / "claude.yaml"
-        node = load_lightsail_node(node_path) if node_path is not None else None
+        nodes = load_lightsail_nodes(node_path) if node_path is not None else None
         isp = load_isp_node(isp_path) if isp_path is not None else None
-        extra_nodes = load_extra_nodes(extra_path) if extra_path is not None else None
         us_isp = read_private_yaml(us_path) if us_path is not None else None
         inputs = {args.source.resolve()}
-        for private_path in (node_path, isp_path, extra_path, us_path):
+        for private_path in (node_path, isp_path, us_path):
             if private_path is not None:
                 inputs.add(private_path.resolve())
         source = load_source(args.source)
         platforms = list(CLIENT_FILES) if args.platform == "all" else [args.platform]
-        outputs = generate(source, platforms, node, isp, extra_nodes, us_isp)
+        outputs = generate(source, platforms, nodes, isp, us_isp)
         # Reject all source/output collisions before touching any output file.
         if any((output_dir / name).resolve() in inputs for name in outputs):
             raise ConfigError("输出文件不能覆盖源配置或私有节点")
@@ -798,7 +810,7 @@ def main(argv=None):
                 return 1
             print(f"检查通过：{len(outputs)} 个产物与源配置一致")
             return 0
-        output_dir.mkdir(mode=0o700 if any(path is not None for path in (node_path, isp_path, extra_path, us_path)) else 0o777, parents=True, exist_ok=True)
+        output_dir.mkdir(mode=0o700 if any(path is not None for path in (node_path, isp_path, us_path)) else 0o777, parents=True, exist_ok=True)
         for name, value in outputs.items():
             target = output_dir / name
             temporary = None

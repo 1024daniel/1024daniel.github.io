@@ -40,13 +40,8 @@ proxy-groups:
   exclude-type: Direct|Compatible|Pass|PassRule
   empty-fallback: REJECT
 - name: AI纯净出口
-  type: fallback
+  type: select
   url: https://cp.cloudflare.com/generate_204
-  interval: 180
-  timeout: 5000
-  expected-status: 204
-  max-failed-times: 3
-  lazy: true
   proxies:
   - 节点选择
   empty-fallback: REJECT
@@ -154,6 +149,8 @@ rule-providers:
     - daily-cloudcode-pa.sandbox.googleapis.com
     - aicode.googleapis.com
     - antigravity-unleash.goog
+    - jetski-webchannel.googleapis.com
+    - oauth2.googleapis.com
     - antigravity-cli-auto-updater-974169037036.us-central1.run.app
     - antigravity-hub-auto-updater-974169037036.us-central1.run.app
     - cloudcode-pa.googleapis.com
