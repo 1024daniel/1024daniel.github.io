@@ -1,8 +1,90 @@
-(() => {
-  const root = document.querySelector('.music-room[data-tracks]');
+(async () => {
+  const root = document.querySelector('.music-room');
   if (!root) return;
 
-  const tracks = JSON.parse(root.dataset.tracks || '[]');
+  const musicBase = root.dataset.musicBase;
+
+  function mediaUrl(key) {
+    if (typeof key !== 'string') return '';
+    const parts = key.split('/');
+    if (parts.some(part => !part || part === '.' || part === '..')) return '';
+    return `${musicBase}/${parts.map(encodeURIComponent).join('/')}`;
+  }
+
+  async function loadTracks() {
+    const response = await fetch(`${musicBase}/manifests/music.json`, { cache: 'no-cache' });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const { items } = await response.json();
+    if (!Array.isArray(items)) throw new Error('Invalid music manifest');
+
+    const tracks = [];
+    for (const item of items) {
+      if (typeof item?.key !== 'string' || !/^music\/.+\.(mp3|flac)$/i.test(item.key)) continue;
+      const audio = mediaUrl(item.key);
+      if (!audio) continue;
+      const filename = item.key.split('/').pop().replace(/\.[^.]+$/, '');
+      const [artist, ...title] = filename.split(' - ');
+      tracks.push({
+        audio,
+        title: item.title || title.join(' - ') || filename,
+        artist: item.artist || (title.length ? artist : 'Unknown Artist'),
+        cover: mediaUrl(item.cover),
+        duration: item.duration,
+        lyrics: Array.isArray(item.lyrics) ? item.lyrics : [],
+        timedLyrics: Array.isArray(item.timedLyrics)
+          ? item.timedLyrics.filter(line => Number.isFinite(line?.time) && typeof line.text === 'string')
+          : []
+      });
+    }
+    if (items.length && !tracks.length) throw new Error('No valid audio keys in music manifest');
+    return tracks;
+  }
+
+  function renderShelf(tracks) {
+    const template = root.querySelector('[data-music-shelf]');
+    const shelf = template.content;
+    const grid = shelf.querySelector('.music-album-grid');
+    const card = grid.querySelector('[data-track-index]');
+    card.remove();
+    shelf.querySelector('.music-room__count').textContent = String(tracks.length).padStart(2, '0');
+    tracks.forEach((track, index) => {
+      const button = card.cloneNode(true);
+      button.dataset.trackIndex = index;
+      button.style.setProperty('--album-index', index);
+      button.setAttribute('aria-label', `播放 ${track.title} · ${track.artist}`);
+      button.querySelectorAll('strong').forEach(label => { label.textContent = track.title; });
+      button.querySelectorAll('small').forEach(label => { label.textContent = track.artist; });
+      if (track.cover) {
+        const image = new Image();
+        image.alt = '';
+        image.draggable = false;
+        image.loading = 'lazy';
+        image.src = track.cover;
+        button.querySelector('.music-album-card__art').prepend(image);
+      }
+      grid.append(button);
+    });
+    template.replaceWith(shelf);
+  }
+
+  let tracks;
+  if (musicBase !== undefined) {
+    const message = root.querySelector('.music-room__empty');
+    try {
+      tracks = await loadTracks();
+    } catch {
+      message.textContent = '歌单加载失败，请稍后刷新重试。';
+      return;
+    }
+    if (!tracks.length) {
+      message.textContent = '歌单里还没有音乐。';
+      return;
+    }
+    renderShelf(tracks);
+    message.remove();
+  } else {
+    tracks = JSON.parse(root.dataset.tracks || '[]');
+  }
   if (!tracks.length) return;
 
   const player = root.querySelector('.music-player');
@@ -298,7 +380,9 @@
   progress.addEventListener('input', () => {
     if (Number.isFinite(audio.duration) && audio.duration > 0) audio.currentTime = audio.duration * progress.value / 100;
   });
-  selectTrack(0);
-  trackButtons.forEach(button => button.classList.remove('is-active'));
+  if (musicBase === undefined) {
+    selectTrack(0);
+    trackButtons.forEach(button => button.classList.remove('is-active'));
+  }
   updateShelfPerspective();
 })();

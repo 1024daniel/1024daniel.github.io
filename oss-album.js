@@ -1,7 +1,8 @@
 (function () {
-  const bucket = "1024daniel";
-  const endpoint = "oss-cn-hangzhou.aliyuncs.com";
   const manifestPrefix = "manifests/";
+  const media = document.currentScript?.dataset || {};
+  const manifests = new Map();
+  const ossBase = media.ossBase;
   const defaultCacheMaxAge = 1000 * 60 * 30;
   const imagePattern = /\.(jpg|jpeg|png|gif|webp|avif)$/i;
   const thumbnailPattern = /\.(jpe?g|png|webp)$/i;
@@ -11,11 +12,30 @@
     return value.endsWith("*") ? value.slice(0, -1) : value;
   }
 
-  function datasetUrlForPrefix(prefix) {
-    const root = normalizePrefix(prefix).split("/").filter(Boolean)[0];
-    return root
-      ? `https://${bucket}.${endpoint}/${manifestPrefix}${encodeURIComponent(root)}.json`
-      : "";
+  function albumSource(prefix, dataUrl) {
+    const root = prefix.split("/").find(Boolean);
+    const pveBase = root === "album" ? media.albumBase
+      : root === "dishes" ? media.dishesBase : "";
+    const base = pveBase || ossBase;
+    const manifest = root ? `${base}/${manifestPrefix}${encodeURIComponent(root)}.json` : "";
+
+    return {
+      dataUrl: pveBase ? manifest : dataUrl || manifest,
+      allowOssFallback: !pveBase,
+      photoUrls(key) {
+        const path = encodeKey(key);
+        const fullUrl = `${base}/${path}`;
+        if (!thumbnailPattern.test(key)) return { fullUrl, thumbUrl: fullUrl };
+        const thumbUrl = pveBase
+          ? `${base}/thumbs/${path}`
+          : `${fullUrl}?x-oss-process=image/resize,w_720/quality,q_82/format,webp`;
+        return { fullUrl, thumbUrl };
+      }
+    };
+  }
+
+  function encodeKey(key) {
+    return key.split("/").map(encodeURIComponent).join("/");
   }
 
   function escapeHtml(text) {
@@ -63,6 +83,7 @@
     return items
       .filter(item => item && typeof item.key === "string")
       .filter(item => item.key.startsWith(prefix))
+      .filter(item => !item.key.split("/").some(part => part === "." || part === ".."))
       .filter(item => imagePattern.test(item.key))
       .filter(item => {
         if (!keyword) return true;
@@ -81,16 +102,8 @@
       });
   }
 
-  function imageUrl(key, thumbnail) {
-    const baseUrl = encodeURI(`https://${bucket}.${endpoint}/${key}`);
-    if (!thumbnail) return baseUrl;
-    if (!thumbnailPattern.test(key)) return baseUrl;
-
-    return `${baseUrl}?x-oss-process=image/resize,w_720/quality,q_82/format,webp`;
-  }
-
   function imageInfoUrl(key) {
-    return `${imageUrl(key, false)}?x-oss-process=image/info`;
+    return `${ossBase}/${encodeKey(key)}?x-oss-process=image/info`;
   }
 
   function formatTime(value) {
@@ -153,7 +166,7 @@
       });
       if (continuationToken) params.set("continuation-token", continuationToken);
 
-      const res = await fetch(`https://${bucket}.${endpoint}/?${params}`, { cache: "force-cache" });
+      const res = await fetch(`${ossBase}/?${params}`, { cache: "force-cache" });
       if (!res.ok) throw new Error("album list failed");
 
       const page = parseAlbumPage(await res.text());
@@ -168,7 +181,7 @@
     return items.sort((a, b) => new Date(b.lastModified) - new Date(a.lastModified));
   }
 
-  async function fetchAlbumDataset(url, options) {
+  async function loadManifest(url) {
     const res = await fetch(url, { cache: "no-cache" });
     if (!res.ok) throw new Error("album dataset failed");
 
@@ -176,10 +189,21 @@
     if (!payload || !Array.isArray(payload.items)) {
       throw new Error("album dataset invalid");
     }
+    return payload.items;
+  }
 
-    // JSON 已由 MySQL ORDER BY sort_time DESC, id DESC 全局排序。
-    // 只做过滤，不在浏览器内重新排序。
-    return filterAlbumItems(payload.items, options)
+  async function fetchAlbumDataset(url, options) {
+    // 同一页的短代码共用清单，各自按前缀、关键词和日期筛选。
+    if (!manifests.has(url)) {
+      manifests.set(url, loadManifest(url).catch(error => {
+        manifests.delete(url);
+        throw error;
+      }));
+    }
+    const items = await manifests.get(url);
+
+    // 两种来源的清单均已排序，浏览器只做过滤。
+    return filterAlbumItems(items, options)
       .map(item => ({
         ...item,
         lastModified: item.uploadTime || ""
@@ -207,7 +231,7 @@
   function readListCache(options) {
     const area = storageArea(options.listCacheStorage);
     const cached = readJson(area, options.listCacheKey, null);
-    if (!cached) return null;
+    if (!cached || cached.baseURL !== ossBase) return null;
 
     if (typeof options.listCacheMaxAge === "number") {
       if (!cached.time || Date.now() - cached.time > options.listCacheMaxAge) {
@@ -221,6 +245,7 @@
   function writeListCache(options, items) {
     const area = storageArea(options.listCacheStorage);
     writeJson(area, options.listCacheKey, {
+      baseURL: ossBase,
       time: Date.now(),
       latestUpdated: items[0]?.lastModified || "",
       signature: listSignature(items),
@@ -242,11 +267,12 @@
   }
 
   function readTakenTimeCache(key) {
-    return readJson(localStorage, key, {});
+    const cached = readJson(localStorage, key, null);
+    return cached && cached.baseURL === ossBase ? cached.items || {} : {};
   }
 
   function writeTakenTimeCache(key, cache) {
-    writeJson(localStorage, key, cache);
+    writeJson(localStorage, key, { baseURL: ossBase, items: cache });
   }
 
   function displayTime(item, takenTimeCache) {
@@ -432,20 +458,23 @@
   function photoMarkup(item, index, state) {
     const filename = filenameWithoutExtension(item.key);
     const photoTime = displayTime(item, state.takenTimeCache);
-    const fullUrl = imageUrl(item.key, false);
-    const thumbUrl = imageUrl(item.key, true);
+    const { fullUrl, thumbUrl } = state.source.photoUrls(item.key);
     const eager = index < state.eagerCount;
+    const dimensions = item.width > 0 && item.height > 0
+      ? `style="aspect-ratio: auto ${Number(item.width)} / ${Number(item.height)}"`
+      : "";
 
     return `
       <div class="${state.itemClass}" data-key="${escapeHtml(item.key)}">
-        <a class="photo-link" href="${fullUrl}" aria-label="${escapeHtml(filename)}">
+        <a class="photo-link" href="${escapeHtml(fullUrl)}" aria-label="${escapeHtml(filename)}">
           <img
             class="photo-img"
             loading="${eager ? "eager" : "lazy"}"
             fetchpriority="${eager ? "high" : "auto"}"
             decoding="async"
-            src="${thumbUrl}"
-            onerror="this.onerror=null;this.src='${fullUrl}'"
+            ${dimensions}
+            src="${escapeHtml(thumbUrl)}"
+            ${state.source.allowOssFallback && thumbUrl !== fullUrl ? 'onerror="this.onerror=null;this.src=this.parentElement.href"' : ""}
             alt="${escapeHtml(filename)}"
           />
         </a>
@@ -561,6 +590,7 @@
     const albumDom = document.querySelector(rawOptions.selector);
     if (!albumDom) return;
     const wrapperClass = rawOptions.wrapperClass || "gallery-photos page";
+    const source = albumSource(prefix, rawOptions.dataUrl);
 
     const state = {
       albumDom,
@@ -585,10 +615,8 @@
         ? rawOptions.listCacheMaxAge
         : defaultCacheMaxAge,
       takenTimeCacheKey: rawOptions.takenTimeCacheKey || `album:oss:taken-time:${prefix}:v1`,
-      takenTimeCache: readTakenTimeCache(
-        rawOptions.takenTimeCacheKey || `album:oss:taken-time:${prefix}:v1`
-      ),
-      dataUrl: rawOptions.dataUrl || datasetUrlForPrefix(prefix),
+      takenTimeCache: {},
+      source,
       datasetOrdered: false,
       masonry: wrapperClass.split(/\s+/).includes("album-masonry"),
       renderId: 0,
@@ -603,8 +631,15 @@
       window.addEventListener("resize", () => scheduleAlbumLayout(state));
     }
 
+    function showLoadError() {
+      state.albumDom.innerHTML = state.errorText
+        ? `<p class="album-error">${escapeHtml(state.errorText)}</p>`
+        : "";
+    }
+
     function renderFromOss() {
       state.datasetOrdered = false;
+      state.takenTimeCache = readTakenTimeCache(state.takenTimeCacheKey);
       const cached = readListCache(state);
       if (cached) {
         renderAlbum(filterAlbumItems(cached.items, { prefix, keyword, from, to }), state);
@@ -625,33 +660,31 @@
           }
         })
         .catch(() => {
-          if (!cached) {
-            state.albumDom.innerHTML = state.errorText
-              ? `<p class="album-error">${escapeHtml(state.errorText)}</p>`
-              : "";
-          }
+          if (!cached) showLoadError();
         });
     }
 
-    if (!state.dataUrl) {
+    if (!source.dataUrl) {
       renderFromOss();
       return;
     }
 
-    // 显式 dataUrl 优先；否则按 prefix 根目录推导 OSS manifests/<root>.json。
-    // JSON 不存在或格式错误时，自动回退 OSS ListObject。
-    fetchAlbumDataset(state.dataUrl, { prefix, keyword, from, to })
+    // 只有 OSS 清单加载失败时才尝试列举存储桶。
+    fetchAlbumDataset(source.dataUrl, { prefix, keyword, from, to })
       .then(items => {
         state.datasetOrdered = true;
         renderAlbum(items, state);
       })
-      .catch(renderFromOss);
+      .catch(source.allowOssFallback ? renderFromOss : showLoadError);
   }
 
   window.OssAlbum = {
     render,
     clearCache(options) {
       const prefix = normalizePrefix(options.prefix);
+      const source = albumSource(prefix, options.dataUrl);
+      manifests.delete(source.dataUrl);
+      if (!source.allowOssFallback) return;
       const listCacheKey = options.listCacheKey || `album:oss:list:${prefix}:v2`;
       const takenTimeCacheKey = options.takenTimeCacheKey || `album:oss:taken-time:${prefix}:v1`;
       storageArea(options.listCacheStorage || "session").removeItem(listCacheKey);
