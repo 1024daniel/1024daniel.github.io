@@ -3,13 +3,16 @@
 
 import argparse
 import copy
+from http.client import HTTPException
 import ipaddress
+import json
 import os
 from pathlib import Path
 import re
 import sys
 import tempfile
 from urllib.parse import urlsplit
+from urllib.request import urlopen
 
 try:
     import yaml
@@ -23,6 +26,9 @@ CLIENT_FILES = {
     "cmfa": "clash_meta_for_android_claude.yaml",
     "openclash": "openclash_claude.yaml",
 }
+VOICE_URL = "https://openai.com/chatgpt-voice.json"
+VOICE_BEGIN = "# BEGIN chatgpt-voice"
+VOICE_END = "# END chatgpt-voice"
 SINGAPORE_LIGHTSAIL = "Lightsail-Singapore"
 LEGACY_LIGHTSAIL_NAMES = ("Lightsail", "lightsail-singapore")
 SINGAPORE_ISP = "ISP-Singapore"
@@ -83,8 +89,12 @@ UniqueLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, uni
 
 
 def load_source(path):
+    return parse_source(path.read_text(encoding="utf-8"))
+
+
+def parse_source(text):
     try:
-        source = yaml.load(path.read_text(encoding="utf-8"), Loader=UniqueLoader)
+        source = yaml.load(text, Loader=UniqueLoader)
     except yaml.YAMLError as error:
         # Parser diagnostics can contain the user's subscription token.
         mark = getattr(error, "problem_mark", None)
@@ -106,6 +116,66 @@ def load_source(path):
         if not isinstance(client["config"], dict) or type(client["process-rules"]) is not bool:
             raise ConfigError(f"clients.{name} 需要 config 映射与 process-rules 布尔值")
     return source
+
+
+def fetch_voice_ips():
+    """Only fetch OpenAI's public list. A bad response must never erase the snapshot."""
+    try:
+        with urlopen(VOICE_URL, timeout=15) as response:
+            if response.status != 200 or response.geturl() != VOICE_URL:
+                raise ConfigError("ChatGPT Voice 清单响应异常")
+            raw = response.read(1024 * 1024 + 1)
+    except (OSError, HTTPException):
+        raise ConfigError("无法下载 ChatGPT Voice 清单，请检查网络或不加 --refresh-voice-ips 使用本地快照") from None
+    if len(raw) > 1024 * 1024:
+        raise ConfigError("ChatGPT Voice 清单超过 1 MiB")
+    try:
+        entries = json.loads(raw)["prefixes"]
+        if not isinstance(entries, list) or not entries:
+            raise ValueError
+        networks = set()
+        for entry in entries:
+            prefix = entry["ipv4Prefix"]
+            if not isinstance(prefix, str) or not prefix.endswith("/32"):
+                raise ValueError
+            network = ipaddress.IPv4Network(prefix)
+            if not network.is_global or network.is_multicast:
+                raise ValueError
+            networks.add(network)
+    except (KeyError, TypeError, ValueError):
+        raise ConfigError("ChatGPT Voice 清单为空、格式异常或包含非公网 IPv4 /32，请核对官方清单") from None
+    return [str(network) for network in sorted(networks)]
+
+
+def refresh_voice_ips(text):
+    """Replace just the managed entries, retaining user comments and line endings."""
+    lines = text.splitlines(keepends=True)
+    starts = [i for i, line in enumerate(lines) if line.strip() == VOICE_BEGIN]
+    ends = [i for i, line in enumerate(lines) if line.strip() == VOICE_END]
+    if len(starts) != 1 or len(ends) != 1 or starts[0] >= ends[0]:
+        raise ConfigError("统一源需要一对有序的 BEGIN / END chatgpt-voice 标记")
+    start, end = starts[0] + 1, ends[0]
+    indent, newline = lines[start - 1].split(VOICE_BEGIN)
+    newline = newline.lstrip(" \t")
+    if any(not re.fullmatch(r" *- '[0-9.]+/32'", line.rstrip()) for line in lines[start:end]):
+        raise ConfigError("请将手工规则和注释放在 chatgpt-voice 同步区外")
+
+    # Verify marker placement in the parsed YAML, including on a first sync with an empty block.
+    marker = "__chatgpt_voice__"
+    lines[start:end] = [f"{indent}- {marker}{newline}"]
+    source = parse_source("".join(lines))
+    providers = source["common"].get("rule-providers")
+    provider = providers.get("ai-clean-ips") if isinstance(providers, dict) else None
+    if (not isinstance(provider, dict) or provider.get("type") != "inline"
+        or provider.get("behavior") != "ipcidr" or not isinstance(provider.get("payload"), list)
+        or any(not isinstance(value, str) for value in provider["payload"])
+        or provider["payload"].count(marker) != 1):
+        raise ConfigError("chatgpt-voice 同步区必须位于 common.rule-providers.ai-clean-ips.payload")
+    manual = set(provider["payload"])
+    ips = fetch_voice_ips()
+    lines[start] = "".join(f"{indent}- '{ip}'{newline}" for ip in ips if ip not in manual)
+    print(f"ChatGPT Voice：已核对 {len(ips)} 个官方地址")
+    return "".join(lines)
 
 
 def read_private_yaml(path):
@@ -770,6 +840,20 @@ def generation_paths(directory, args):
     return node_path, isp_path, us_path, output_dir or directory
 
 
+def write_atomic(target, value, *, preserve_mode=False):
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", newline="", dir=target.parent, delete=False) as handle:
+            temporary = Path(handle.name)
+            handle.write(value)
+        if preserve_mode:
+            temporary.chmod(target.stat().st_mode & 0o777)
+        os.replace(temporary, target)
+    finally:
+        if temporary and temporary.exists():
+            temporary.unlink()
+
+
 def main(argv=None):
     directory = Path(__file__).resolve().parent
     parser = argparse.ArgumentParser(
@@ -784,6 +868,8 @@ def main(argv=None):
     mode.add_argument("--public", action="store_true", help="生成不注入私有节点的配置")
     parser.add_argument("--isp-node", type=Path, help="可选私有 ISP 节点文件，仓库内存在 .config/lightsail/isp.yaml 时自动启用")
     parser.add_argument("--isp-us-node", type=Path, help="美国 HTTP ISP 参数。仓库默认调用自动读取可选的 .config/lightsail/isp-us.yaml")
+    parser.add_argument("--refresh-voice-ips", action="store_true",
+                        help="从 OpenAI 同步 ChatGPT Voice / Skydive 地址，替换源 YAML 同步区并生成配置；配合 --check 仅在线核对")
     parser.add_argument("--check", action="store_true", help="只检查生成产物是否与源一致，不写文件")
     args = parser.parse_args(argv)
     try:
@@ -796,32 +882,40 @@ def main(argv=None):
         for private_path in (node_path, isp_path, us_path):
             if private_path is not None:
                 inputs.add(private_path.resolve())
-        source = load_source(args.source)
+        source_update = None
+        if args.refresh_voice_ips:
+            source_path = args.source.resolve()
+            original = source_path.read_bytes()
+            updated = refresh_voice_ips(original.decode("utf-8"))
+            source = parse_source(updated)
+            if updated.encode("utf-8") != original:
+                source_update = updated
+        else:
+            source = load_source(args.source)
         platforms = list(CLIENT_FILES) if args.platform == "all" else [args.platform]
         outputs = generate(source, platforms, nodes, isp, us_isp)
         # Reject all source/output collisions before touching any output file.
         if any((output_dir / name).resolve() in inputs for name in outputs):
             raise ConfigError("输出文件不能覆盖源配置或私有节点")
+        if args.refresh_voice_ips and source_path.read_bytes() != original:
+            raise ConfigError("同步期间源配置已改变，请重新运行")
         if args.check:
             stale = [name for name, value in outputs.items() if not (output_dir / name).exists() or (output_dir / name).read_text(encoding="utf-8") != value]
-            if stale:
-                for name in stale:
-                    print(f"需要重新生成：{output_dir / name}", file=sys.stderr)
+            if source_update is not None:
+                print(f"需要同步 ChatGPT Voice 地址：{args.source}", file=sys.stderr)
+            for name in stale:
+                print(f"需要重新生成：{output_dir / name}", file=sys.stderr)
+            if stale or source_update is not None:
                 return 1
             print(f"检查通过：{len(outputs)} 个产物与源配置一致")
             return 0
         output_dir.mkdir(mode=0o700 if any(path is not None for path in (node_path, isp_path, us_path)) else 0o777, parents=True, exist_ok=True)
+        if source_update is not None:
+            write_atomic(source_path, source_update, preserve_mode=True)
+            print(f"已同步 ChatGPT Voice 地址：{args.source}")
         for name, value in outputs.items():
             target = output_dir / name
-            temporary = None
-            try:
-                with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", newline="\n", dir=output_dir, delete=False) as handle:
-                    temporary = Path(handle.name)
-                    handle.write(value)
-                os.replace(temporary, target)
-            finally:
-                if temporary and temporary.exists():
-                    temporary.unlink()
+            write_atomic(target, value)
             print(f"已生成：{target}")
         return 0
     except (ConfigError, OSError) as error:
