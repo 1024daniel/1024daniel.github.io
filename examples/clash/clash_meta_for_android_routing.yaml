@@ -1,4 +1,4 @@
-# 自动生成，请编辑 claude.yaml 后运行 generate_claude_configs.py；不要手改此文件。
+# 自动生成，请编辑 routing.yaml 后运行 generate_routing_configs.py；不要手改此文件。
 # CMFA：导入本地配置；VPN 授权及网络 IPv6/访问控制仍需客户端设置。
 # 需要 Mihomo v1.19.28+；机场仅供应节点。
 mixed-port: 7893

@@ -1,13 +1,13 @@
-# 自动生成，请编辑 claude.yaml 后运行 generate_claude_configs.py；不要手改此文件。
-# OpenClash：导入此完整配置，并启用同次生成、仅关联此配置的原生 .conf 模块。
-# 需要 Mihomo v1.19.28+；机场仅供应节点。
+# 自动生成，请编辑 routing.yaml 后运行 generate_routing_configs.py；不要手改此文件。
+# Clash Verge：导入本地配置，确认 TUN/IPv6 开启且 DNS 覆写关闭。
+# 需要 Mihomo v1.19.33+；机场仅供应节点。
 mixed-port: 7893
 mode: rule
 log-level: info
 ipv6: true
 unified-delay: true
 tcp-concurrent: true
-find-process-mode: 'off'
+find-process-mode: strict
 profile:
   store-selected: false
 proxy-providers:
@@ -15,7 +15,7 @@ proxy-providers:
     type: http
     proxy: DIRECT
     url: https://dasho.pqjc.site/api/v1/pq/d761660cde1f95110837c20747717a81
-    path: ./proxy_provider/claude-unified-airport.yaml
+    path: ./providers/airport.yaml
     interval: 21600
     health-check:
       enable: true
@@ -112,6 +112,31 @@ proxy-groups:
   exclude-filter: (?i)(🇭🇰|🇲🇴|🇷🇺|香港|澳門|澳门|俄罗斯|俄羅斯|Hong ?Kong|Macau|Macao|Russia|Moscow|(^|[^A-Za-z])(HK|HKG|MO|MFM|RU|RUS)([^A-Za-z]|$))
   empty-fallback: REJECT
 rule-providers:
+  claude-processes:
+    type: inline
+    behavior: classical
+    payload:
+    - PROCESS-NAME,Claude.exe
+    - PROCESS-NAME,Code.exe
+    - PROCESS-NAME,Code - Insiders.exe
+    - PROCESS-NAME,Antigravity.exe
+    - PROCESS-NAME,agy.exe
+    - PROCESS-PATH-REGEX,(?i)^[a-z]:\\.*(\.antigravity[^\\]*|\.gemini\\antigravity|\.vscode(-insiders)?\\extensions\\google\.google-antigravity-[^\\]+|(Programs|Program
+      Files|AppData\\Local)\\Antigravity)\\.*language_server[^\\]*\.exe$
+    - PROCESS-PATH-REGEX,(?i)^/.*/Claude\.app/Contents/.*$
+    - PROCESS-PATH-REGEX,(?i)^/.*/ChatGPT\.app/Contents/.*$
+    - PROCESS-PATH-REGEX,(?i)^/.*/\.codex/skydive/Skydive\.app/Contents/.*$
+    - PROCESS-PATH-REGEX,(?i)^/.*/Visual Studio Code( - Insiders)?\.app/Contents/.*$
+    - PROCESS-PATH-REGEX,(?i)^/.*/Antigravity\.app/Contents/.*$
+    - PROCESS-NAME,claude
+    - PROCESS-NAME,agy
+    - PROCESS-PATH-REGEX,^/.*/\.local/share/claude/versions/[^/]+$
+    - PROCESS-PATH-REGEX,^/.*/Library/Application Support/Claude/claude-code/[^/]+/[^/]+$
+    - PROCESS-PATH-REGEX,^/.*/\.vscode(-server)?(-insiders)?/extensions/anthropic\.claude-code-[^/]+/resources/(native-binary|native-binaries/[^/]+)/claude$
+    - PROCESS-PATH-REGEX,^/.*/(\.antigravity[^/]*|\.gemini/antigravity|\.vscode(-server)?(-insiders)?/extensions/google\.google-antigravity-[^/]+)/(.*/)?language_server[^/]*$
+    - PROCESS-PATH-REGEX,^/.*/\.vscode-server(-insiders)?/(bin/[^/]+|cli/servers/[^/]+/server)/node$
+    - AND,((IN-PORT,7893),(PROCESS-NAME,ssh))
+    - AND,((IN-PORT,7893),(PROCESS-NAME,ssh.exe))
   ai-clean-domains:
     type: inline
     behavior: domain
@@ -1086,6 +1111,12 @@ rule-providers:
     - 2406:da18:eeb:9a00:6c3a:5258:28e6:c855/128
     - 44.247.94.157/32
     - 2600:1f14:2433:a400:47e5:79a0:a797:7b6/128
+  direct-processes:
+    type: inline
+    behavior: classical
+    payload:
+    - PROCESS-NAME,Weixin.exe
+    - PROCESS-PATH-REGEX,(?i)^/.*/WeChat\.app/Contents/.*$
 sniffer:
   enable: true
   force-dns-mapping: true
@@ -1140,17 +1171,21 @@ rules:
 - AND,((NETWORK,udp),(IP-CIDR,0.0.0.0/0,no-resolve),(RULE-SET,ai-clean-ips)),REJECT
 - RULE-SET,ai-clean-ips,AI纯净出口,no-resolve
 - RULE-SET,ai-clean-ips,REJECT,no-resolve
-- AND,((IN-PORT,7894),(IP-CIDR6,::/0,no-resolve)),REJECT
-- AND,((IN-PORT,7894),(NETWORK,udp)),REJECT
-- IN-PORT,7894,AI纯净出口
-- IN-PORT,7894,REJECT
+- AND,((RULE-SET,claude-processes),(IP-CIDR6,::/0,no-resolve)),REJECT
+- AND,((NETWORK,udp),(RULE-SET,claude-processes)),REJECT
+- RULE-SET,claude-processes,AI纯净出口
+- RULE-SET,claude-processes,REJECT
 - GEOIP,private,DIRECT,no-resolve
 - GEOSITE,cn,DIRECT
+- RULE-SET,direct-processes,DIRECT
 - MATCH,节点选择
 - MATCH,REJECT
-listeners:
-- name: ai-clean-mixed
-  type: mixed
-  port: 7894
-  listen: 0.0.0.0
-  udp: true
+tun:
+  enable: true
+  auto-route: true
+  auto-detect-interface: true
+  strict-route: true
+  dns-mode: hijack
+  dns-hijack:
+  - any:53
+  - tcp://any:53

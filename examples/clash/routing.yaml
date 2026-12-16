@@ -1,13 +1,13 @@
-# Claude 多客户端配置的唯一编辑源；这不是可直接导入的 Mihomo 配置。
-# Python 3.9+：python3 -m pip install -r requirements.txt
-# 在仓库内运行 python3 generate_claude_configs.py，使用 .config/lightsail/node.yaml 生成三端配置到 .config/lightsail/profiles/。
+# Clash 多端流量分流配置的唯一编辑源。请将生成的文件导入客户端。
+# 在本文件所在目录使用 Python 3.9+ 安装依赖：python3 -m pip install -r requirements.txt
+# 在仓库的 static/examples/clash/ 下运行 python3 generate_routing_configs.py，读取仓库根目录下的 .config/lightsail/node.yaml，输出到 .config/lightsail/profiles/。
 # 加 --public 生成公开配置到脚本目录；加 --platform verge 可只生成桌面端。
 # 加 --refresh-voice-ips 从 OpenAI 同步 ChatGPT Voice / Skydive 地址并生成配置；普通生成和 --check 使用本地快照。
 # 在 Mac、Windows 或 Linux 电脑上生成，再将产物导入对应客户端；目标设备无需运行生成器。
 # 编辑 common.proxy-providers.airport.url，填写自己的 Clash/Mihomo 节点订阅。
 # common 的映射递归合并；clients.<平台>.config 中的数组整体替换，不追加。
 # 使用单文档 YAML；共享字段放在 common，不使用别名（*alias）或合并键（<<）。
-# 需要各客户端内置 Mihomo v1.19.28+（支持 DNS 类型过滤与 empty-fallback）；生成器不会替客户端升级核心。
+# Verge 的 TUN DNS 配置需要 Mihomo v1.19.33+，CMFA 和 OpenClash 需要 v1.19.28+。生成器不会替客户端升级核心。
 # 混合端口固定为 7893，包含 SSH 规则与现有 VS Code 示例。
 schema-version: 1
 
@@ -36,7 +36,7 @@ common:
     airport:
       type: http
       # 订阅下载/更新直接连接，避免首次启动无节点时被默认 REJECT 阻断。
-      # 仅影响订阅请求，Claude 等业务流量仍按下方规则使用代理。
+      # 仅影响订阅请求，业务流量仍按下方规则分流。
       proxy: DIRECT
       url: "https://dasho.pqjc.site/api/v1/pq/d761660cde1f95110837c20747717a81"
       path: ./providers/airport.yaml
@@ -115,7 +115,7 @@ common:
       # 订阅为空时由 empty-fallback: REJECT 拒绝，避免空组回退到 COMPATIBLE（直连）；不在 proxies 中占位 REJECT，防止冷启动或切网后卡在 REJECT。
       empty-fallback: REJECT
 
-  # AI 与其他出口敏感域名分别维护；直连域名和进程规则按用途单独维护。
+  # AI 与其他出口敏感域名共用 ai-clean-domains，直连域名和进程规则按用途单独维护。
   # inline 表示直接写在本文件中，不需要额外的规则文件。
   rule-providers:
     # 未命中前置直连例外时，按来源进程保护目标，包括第三方 STUN/TURN、查 IP 服务和纯 IP 连接。
@@ -1373,7 +1373,7 @@ clients:
       # OpenClash 会按文件名归入 proxy_provider；避免与其它配置的 airport.yaml 共用缓存。
       proxy-providers:
         airport:
-          path: ./proxy_provider/claude-unified-airport.yaml
+          path: ./proxy_provider/routing-unified-airport.yaml
     # 本地生成 OpenClash 原生 .conf 的 [General]，由插件覆盖本次运行参数。
     # 这些不是 Mihomo 字段；不永久改写全局设置，不管理设备或网络服务。
     # 首次导入仍需确认 Meta、关闭 Smart/Oix，并将生成模块仅关联本配置。

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate client profiles from claude.yaml; never connect to a subscription."""
+"""Generate client profiles from routing.yaml; never connect to a subscription."""
 
 import argparse
 import copy
@@ -22,9 +22,9 @@ except ImportError:
 
 
 CLIENT_FILES = {
-    "verge": "clash_verge_claude.yaml",
-    "cmfa": "clash_meta_for_android_claude.yaml",
-    "openclash": "openclash_claude.yaml",
+    "verge": "clash_verge_routing.yaml",
+    "cmfa": "clash_meta_for_android_routing.yaml",
+    "openclash": "openclash_routing.yaml",
 }
 VOICE_URL = "https://openai.com/chatgpt-voice.json"
 VOICE_BEGIN = "# BEGIN chatgpt-voice"
@@ -47,7 +47,7 @@ PROCESS_GUARDS = (
 PROCESS_RULES = ("RULE-SET,claude-processes,AI纯净出口", "RULE-SET,claude-processes,REJECT")
 LEGACY_PROCESS_RULES = ("RULE-SET,claude-processes,节点选择", "RULE-SET,claude-processes,REJECT")
 DIRECT_PROCESS_RULE = "RULE-SET,direct-processes,DIRECT"
-HEADER = "# 自动生成，请编辑 claude.yaml 后运行 generate_claude_configs.py；不要手改此文件。\n"
+HEADER = "# 自动生成，请编辑 routing.yaml 后运行 generate_routing_configs.py；不要手改此文件。\n"
 OPENCLASH_GENERAL_KEYS = set("""
 CORE_TYPE EN_MODE PROXY_MODE MIXED_PORT ENABLE_UDP_PROXY DISABLE_UDP_QUIC
 ROUTER_SELF_PROXY ENABLE_REDIRECT_DNS CHINA_IP_ROUTE CHINA_IP6_ROUTE COMMON_PORTS
@@ -804,8 +804,9 @@ def generate(source, platforms, lightsail_nodes=None, isp_node=None, us_isp_node
             }
             if config.get("listeners"):
                 patch["listeners!"] = config["listeners"]
-            outputs["openclash_claude.conf"] = (
-                HEADER + "# OpenClash 原生兼容模块，仅关联 openclash_claude.yaml 后启用。\n"
+            profile = CLIENT_FILES[name]
+            outputs[Path(profile).with_suffix(".conf").name] = (
+                HEADER + f"# OpenClash 原生兼容模块，仅关联 {profile} 后启用。\n"
                 + "# General 覆盖当前运行参数；YAML 恢复共同嗅探和节点 DNS 策略，保留插件 DNS 监听。\n"
                 + "[General]\n" + general + "\n\n[YAML]\n" + dump_yaml(patch)
             )
@@ -857,10 +858,10 @@ def write_atomic(target, value, *, preserve_mode=False):
 def main(argv=None):
     directory = Path(__file__).resolve().parent
     parser = argparse.ArgumentParser(
-        description="从统一源生成 Clash 配置。仓库内无参数运行时，使用默认私有节点生成三端私有配置。",
+        description="从统一源生成 Clash 多端流量分流配置。仓库内无参数运行时，使用默认私有节点生成三端私有配置。",
         epilog="默认路径按脚本位置定位；命令行传入的相对路径按当前工作目录解析。单独下载脚本时默认生成无私有节点的配置。",
     )
-    parser.add_argument("--source", type=Path, help="唯一源 YAML，默认脚本旁 claude.yaml；显式源不自动加载美国 ISP")
+    parser.add_argument("--source", type=Path, help="唯一源 YAML，默认脚本旁 routing.yaml；显式源不自动加载美国 ISP")
     parser.add_argument("--platform", choices=["all", *CLIENT_FILES], default="all", help="目标客户端，默认 all")
     parser.add_argument("--output-dir", type=Path, help="产物目录；仓库私有版默认 .config/lightsail/profiles，公开版默认脚本目录")
     mode = parser.add_mutually_exclusive_group()
@@ -874,7 +875,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         node_path, isp_path, us_path, output_dir = generation_paths(directory, args)
-        args.source = args.source or directory / "claude.yaml"
+        args.source = args.source or directory / "routing.yaml"
         nodes = load_lightsail_nodes(node_path) if node_path is not None else None
         isp = load_isp_node(isp_path) if isp_path is not None else None
         us_isp = read_private_yaml(us_path) if us_path is not None else None
