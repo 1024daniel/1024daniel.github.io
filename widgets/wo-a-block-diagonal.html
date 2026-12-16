@@ -170,7 +170,7 @@
   .matrix-wrap { text-align: center; }
   .matrix-grid {
     display: grid;
-    grid-template-columns: repeat(8, 42px);
+    grid-template-columns: repeat(8, minmax(26px, 42px));
     grid-template-rows: repeat(8, 34px);
     gap: 4px;
     background: rgba(15, 23, 42, 0.7);
@@ -211,7 +211,7 @@
     transform: scale(1.06);
   }
 
-  /* 视图2：硬件 BMM */
+  /* 视图2：分组 BMM */
   .bmm-stage {
     display: flex;
     align-items: center;
@@ -243,6 +243,7 @@
     box-shadow: 0 0 12px var(--accent-glow);
   }
   .pill {
+    white-space: nowrap;
     padding: 3px 8px;
     border-radius: 5px;
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -271,7 +272,18 @@
     grid-template-columns: 1.5fr 1fr;
     gap: 12px;
   }
-  @media (max-width: 680px) { .footer { grid-template-columns: 1fr; } }
+  @media (max-width: 680px) {
+    body { padding: 8px; }
+    .card { padding: 10px; }
+    .header { gap: 6px; margin-bottom: 8px; }
+    .group-bar { gap: 4px; margin-bottom: 8px; }
+    .g-btn { padding: 4px 7px; }
+    .bd-stage, .bmm-stage { padding-block: 4px; }
+    .matrix-grid { grid-template-rows: repeat(8, 26px); gap: 3px; }
+    .vec-cell, .bmm-row { padding: 3px 6px; }
+    .bmm-rows { gap: 4px; }
+    .footer { grid-template-columns: 1fr; gap: 8px; margin-top: 8px; padding-top: 8px; }
+  }
   .formula-box {
     background: var(--bg);
     border: 1px solid var(--border);
@@ -306,12 +318,12 @@
 <div class="card">
   <div class="header">
     <div>
-      <div class="title">DeepSeek-V4 <code>wo_a</code> 分组投影等价示意图</div>
-      <div class="subtitle">点击任意分组（Group 0 ~ 7）或切换视图，观察 87.5% 零块如何被硬件 BMM 省去</div>
+      <div class="title">DeepSeek-V4-Flash <code>wo_a</code> 分组投影</div>
+      <div class="subtitle">每组 8 个注意力头，输入 4096 维，输出 1024 维</div>
     </div>
     <div class="tabs">
-      <button class="tab-btn active" id="tab-bd" onclick="setMode('bd')">数学等价：块对角大矩阵</button>
-      <button class="tab-btn" id="tab-bmm" onclick="setMode('bmm')">硬件实际：紧凑 BMM</button>
+      <button class="tab-btn active" id="tab-bd" onclick="setMode('bd')">块对角矩阵</button>
+      <button class="tab-btn" id="tab-bmm" onclick="setMode('bmm')">分组 BMM</button>
     </div>
   </div>
 
@@ -327,7 +339,7 @@
       <div class="flow-line"></div>
     </div>
     <div class="matrix-wrap">
-      <div class="vec-label">权重 W [16384 × 8192]（8×8 分块，仅对角线 8 块非零）</div>
+      <div class="vec-label">权重 W [32768 × 8192]（8×8 分块，仅对角线 8 块非零）</div>
       <div class="matrix-grid" id="bd-matrix"></div>
     </div>
     <div class="flow-arrow">
@@ -337,7 +349,7 @@
     <div class="vec-col" id="bd-y"></div>
   </div>
 
-  <!-- 视图 2：紧凑 BMM -->
+  <!-- 视图 2：分组 BMM -->
   <div id="view-bmm" class="bmm-stage hidden">
     <div class="bmm-rows" id="bmm-rows"></div>
     <div class="flow-arrow">
@@ -357,12 +369,12 @@
     </div>
     <div class="stats-box">
       <div class="stat">
-        <div class="stat-val" style="color:#f87171;">134.2M</div>
-        <div class="stat-lbl">若稠密 (16384×8192)</div>
+        <div class="stat-val" style="color:#f87171;">268.4M</div>
+        <div class="stat-lbl">稠密投影 (32768×8192)</div>
       </div>
       <div class="stat">
-        <div class="stat-val" style="color:#34d399;">16.7M</div>
-        <div class="stat-lbl">分组 BMM (省 87.5%)</div>
+        <div class="stat-val" style="color:#34d399;">33.6M</div>
+        <div class="stat-lbl">分组投影 (省 87.5%)</div>
       </div>
     </div>
   </div>
@@ -401,11 +413,11 @@
 
     // 视图1：X, Matrix, Y
     const xCol = document.getElementById('bd-x');
-    xCol.innerHTML = '<div class="vec-label">输入 X [T, 16384]</div>';
+    xCol.innerHTML = '<div class="vec-label">输入 X [T, 32768]</div>';
     for (let i = 0; i < G; i++) {
       const el = document.createElement('div');
       el.className = 'vec-cell' + (i === selected ? ' active' : '');
-      el.innerHTML = `X<sub>${i}</sub> <span style="opacity:.7">(2048)</span>`;
+      el.innerHTML = `X<sub>${i}</sub> <span style="opacity:.7">(4096)</span>`;
       el.onclick = () => selectGroup(i);
       xCol.appendChild(el);
     }
@@ -446,9 +458,9 @@
       row.onclick = () => selectGroup(i);
       row.innerHTML = `
         <strong style="width:26px;color:var(--accent);">G${i}</strong>
-        <span class="pill pill-x">X${i} [T, 2048]</span>
+        <span class="pill pill-x">X${i} [T, 4096]</span>
         <span>×</span>
-        <span class="pill pill-w">W${i} [2048, 1024]</span>
+        <span class="pill pill-w">W${i} [4096, 1024]</span>
         <div class="flow-line" style="width:24px;opacity:${i === selected ? 1 : 0.35}"></div>
         <span class="pill pill-y">Y${i} [T, 1024]</span>
       `;
@@ -459,11 +471,12 @@
     const fTitle = document.getElementById('formula-title');
     const fCode = document.getElementById('formula-code');
     if (mode === 'bd') {
-      fTitle.textContent = `块对角矩阵第 ${selected} 列内积展开（其余 7 个非对角零块自动消去）`;
-      fCode.textContent = `Y${selected} = X0·0 + ... + X${selected}·W${selected} + ... + X7·0  =  X${selected} [T, 2048] × W${selected} [2048, 1024] → [T, 1024]`;
+      fTitle.textContent = `第 ${selected} 个块列中，只有 W${selected} 参与计算`;
+      const terms = Array.from({length: G}, (_, i) => i === selected ? `X${i}·W${i}` : `X${i}·0`);
+      fCode.textContent = `Y${selected} = ${terms.join(' + ')} = X${selected}·W${selected}`;
     } else {
-      fTitle.textContent = `硬件 Batched MatMul (Batch = 8) 第 ${selected} 个独立切片`;
-      fCode.textContent = `BMM[${selected}]: X[${selected}] (T×2048) @ W[${selected}] (2048×1024) → Y[${selected}] (T×1024)，全程零通信`;
+      fTitle.textContent = `分组 BMM 中第 ${selected} 组的矩阵乘法`;
+      fCode.textContent = `X${selected} [T, 4096] × W${selected} [4096, 1024] → Y${selected} [T, 1024]`;
     }
   }
 
