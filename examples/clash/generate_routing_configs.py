@@ -728,32 +728,98 @@ def dump_yaml(value):
     return yaml.safe_dump(value, allow_unicode=True, sort_keys=False, width=120)
 
 
-def dump_profile(config, isp_node, us_isp_node):
-    if isp_node is None and us_isp_node is None:
-        return dump_yaml(config)
-    proxies = config["proxies"]
-    by_name = {node["name"]: node for node in proxies}
-    # A legacy clone shares its original account even if it uses another entry region.
-    country_routes = {}
-    if isp_node is not None and isp_node.get("type") == "http":
-        excluded = {SINGAPORE_ISP, US_ISP} if us_isp_node is not None else {SINGAPORE_ISP}
-        clones = isp_clone_names(by_name[SINGAPORE_ISP], (n for n in proxies if n["name"] not in excluded))
-        country_routes["sg"] = [SINGAPORE_ISP, *clones]
-    if us_isp_node is not None:
-        country_routes["us"] = [US_ISP]
-    if not country_routes:
-        return dump_yaml(config)
+def same_yaml_value(left, right):
+    if type(left) is not type(right):
+        return False
+    if isinstance(left, dict):
+        return left.keys() == right.keys() and all(same_yaml_value(left[k], right[k]) for k in left)
+    if isinstance(left, list):
+        return len(left) == len(right) and all(same_yaml_value(a, b) for a, b in zip(left, right))
+    return left == right
+
+
+NODE_INSTANCE_FIELDS = frozenset({
+    "name",
+    "server",
+    "username",
+    "uuid",
+    "password",
+    "private-key",
+    "pre-shared-key",
+    "reality-opts",
+    "dialer-proxy",
+})
+
+
+def extract_protocol_anchors(proxies, reserved_names, config):
+    by_type = {}
+    for node in proxies:
+        if node.get("name") in reserved_names:
+            continue
+        proto = node.get("type")
+        if not isinstance(proto, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]*", proto):
+            continue
+        by_type.setdefault(proto, []).append(node)
 
     shared = {}
     route_fields = {}
+    for proto, group in by_type.items():
+        key = f"x-{proto}"
+        if key in config or key in shared:
+            continue
+        first, *rest = group
+        if rest:
+            fields = {
+                field: copy.deepcopy(value)
+                for field, value in first.items()
+                if field != "name" and all(field in other and same_yaml_value(value, other[field]) for other in rest)
+            }
+        elif proto != "http":
+            fields = {
+                field: copy.deepcopy(value)
+                for field, value in first.items()
+                if field not in NODE_INSTANCE_FIELDS
+            }
+        else:
+            continue
+        # Skip trivial anchors that only repeat the protocol type.
+        if len(fields) < 2:
+            continue
+        shared[key] = fields
+        for node in group:
+            route_fields[node["name"]] = fields
+    return shared, route_fields
+
+
+def dump_profile(config, isp_node, us_isp_node):
+    proxies = config.get("proxies") or []
+    by_name = {node["name"]: node for node in proxies}
+    # A legacy clone shares its original account even if it uses another entry region.
+    country_routes = {}
+    if isp_node is not None and isp_node.get("type") == "http" and SINGAPORE_ISP in by_name:
+        excluded = {SINGAPORE_ISP, US_ISP} if us_isp_node is not None else {SINGAPORE_ISP}
+        clones = isp_clone_names(by_name[SINGAPORE_ISP], (n for n in proxies if n["name"] not in excluded))
+        country_routes["sg"] = [SINGAPORE_ISP, *clones]
+    if us_isp_node is not None and US_ISP in by_name:
+        country_routes["us"] = [US_ISP]
+
+    isp_shared = {}
+    isp_route_fields = {}
     for country, routes in country_routes.items():
         key = f"x-isp-{country}"
         if key in config:
             raise ConfigError(f"源配置的 {key} 与生成的 ISP 国别字段冲突")
         base = by_name[routes[0]]
         fields = {key: base[key] for key in ISP_FIELDS if key in base}
-        shared[key] = fields
-        route_fields.update(dict.fromkeys(routes, fields))
+        isp_shared[key] = fields
+        isp_route_fields.update(dict.fromkeys(routes, fields))
+
+    proto_shared, proto_route_fields = extract_protocol_anchors(proxies, set(isp_route_fields), config)
+    shared = {**proto_shared, **isp_shared}
+    route_fields = {**proto_route_fields, **isp_route_fields}
+    if not shared:
+        return dump_yaml(config)
+
     # PyYAML generates an alias for every explicit shared mapping, including a single route.
     anchor_names = {id(fields): key[2:].replace("-", "_") for key, fields in shared.items()}
     named_nodes = {}
@@ -780,7 +846,8 @@ def dump_profile(config, isp_node, us_isp_node):
             local = {key: value for key, value in node.items() if key not in common and key != "name"}
             node = {"name": node["name"], merge_key: common, **local}
         formatted.append(node)
-    document = {**shared, **config, "proxies": formatted}
+    body = {key: value for key, value in config.items() if key != "proxies"}
+    document = {**body, **shared, "proxies": formatted}
     return yaml.dump(document, Dumper=ProfileDumper, allow_unicode=True, sort_keys=False, width=120)
 
 
