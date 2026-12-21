@@ -267,6 +267,10 @@ def us_isp_route(value):
     return {**value, "name": US_ISP, "dialer-proxy": OREGON_LIGHTSAIL}
 
 
+def is_lightsail_node(node):
+    return node.get("type") in ("ss", "vless") and node["name"].casefold().startswith("lightsail-")
+
+
 def add_private_choices(config, private_nodes, resolved, isp_node, us_node):
     """Add private choices without changing the default ISP endpoint."""
     if not private_nodes:
@@ -293,18 +297,20 @@ def add_private_choices(config, private_nodes, resolved, isp_node, us_node):
     routes = ([isp_node["name"]] if isp_node else []) + isp_clone_names(isp_node, resolved)
     if us_node is not None:
         routes.append(US_ISP)
-        by_name = {n["name"]: n for n in proxies}
-        for route in (n for n in (isp_node, us_node) if n is not None):
-            relay = OREGON_LIGHTSAIL if route["name"] == US_ISP else SINGAPORE_LIGHTSAIL
-            if route.get("dialer-proxy") != relay or by_name.get(relay, {}).get("type") != "ss":
-                raise ConfigError(f'{route["name"]} 需要同国别的 SS 入口 {relay}')
+    relays = {n["name"] for n in proxies if is_lightsail_node(n)}
+    for route, relay in ((isp_node, SINGAPORE_LIGHTSAIL), (us_node, OREGON_LIGHTSAIL)):
+        if route is None:
+            continue
+        dialer = route.get("dialer-proxy")
+        # Preserve standalone Singapore ISP profiles and explicitly named legacy targets.
+        if us_node is None and (dialer is None or dialer in LEGACY_LIGHTSAIL_NAMES):
+            continue
+        if dialer != relay or relay not in relays:
+            raise ConfigError(f'{route["name"]} 需要同国别的 VLESS 或 SS 入口 {relay}')
     if US_ISP in routes:
         routes = [US_ISP, *(name for name in routes if name != US_ISP)]
     ai_group = next(group for group in groups if group["name"] == "AI纯净出口")
-    lightsail_choices = [
-        node["name"] for node in resolved
-        if node.get("type") == "ss" and node["name"].casefold().startswith("lightsail-")
-    ]
+    lightsail_choices = [node["name"] for node in resolved if is_lightsail_node(node)]
     if routes:
         ai_proxies = [*routes, *lightsail_choices]
     elif lightsail_choices:
@@ -344,7 +350,7 @@ def add_private_choices(config, private_nodes, resolved, isp_node, us_node):
 
     addresses = []
     for node in private_nodes:
-        if node["type"] == "ss":
+        if node["type"] == "ss" or is_lightsail_node(node):
             try:
                 address = ipaddress.ip_address(node["server"])
             except ValueError:
@@ -356,7 +362,7 @@ def add_private_choices(config, private_nodes, resolved, isp_node, us_node):
         })
         if (provider.get("type") != "inline" or provider.get("behavior") != "ipcidr"
             or not isinstance(provider.get("payload"), list)):
-            raise ConfigError("私有 SS 地址需要 direct-ips 使用 inline/ipcidr 列表")
+            raise ConfigError("私有节点地址需要 direct-ips 使用 inline/ipcidr 列表")
         for address in addresses:
             if address not in provider["payload"]:
                 provider["payload"].append(address)
@@ -758,8 +764,7 @@ def render_private_fallbacks(config, config_yaml, source_proxy_names):
         return config_yaml  # Earlier sources can omit this group or use only a provider.
     candidates = [
         node["name"] for node in config.get("proxies") or []
-        if node["name"] not in source_proxy_names
-        and node.get("type") == "ss" and node["name"].casefold().startswith("lightsail-")
+        if node["name"] not in source_proxy_names and is_lightsail_node(node)
     ]
     # 节点选择已包含 AI纯净出口，备用项使用自动选择以避免循环引用。
     candidates.append("自动选择")
