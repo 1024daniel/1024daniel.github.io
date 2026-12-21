@@ -1,6 +1,7 @@
 # Clash 多端流量分流配置的唯一编辑源。请将生成的文件导入客户端。
 # 在本文件所在目录使用 Python 3.9+ 安装依赖：python3 -m pip install -r requirements.txt
 # 在仓库的 static/examples/clash/ 下运行 python3 generate_routing_configs.py，读取仓库根目录下的 .config/lightsail/node.yaml，输出到 .config/lightsail/profiles/。
+# 生成 Verge 时默认同时应用本机策略（Windows、WSL、macOS）。只生成文件加 --no-apply。
 # 加 --public 生成公开配置到脚本目录；加 --platform verge 可只生成桌面端。
 # 加 --refresh-voice-ips 从 OpenAI 同步 ChatGPT Voice / Skydive 地址并生成配置；普通生成和 --check 使用本地快照。
 # 在 Mac、Windows 或 Linux 电脑上生成，再将产物导入对应客户端；目标设备无需运行生成器。
@@ -1301,6 +1302,12 @@ common:
 clients:
   verge:
     process-rules: true
+    # 仓库生成器在 Windows、WSL 和 macOS 默认应用下方 config.tun 和浏览器策略。只生成文件加 --no-apply。
+    # desktop-policy 只在本机读取，不写入 Mihomo 配置。
+    desktop-policy:
+      webrtc:
+        chrome: disable_non_proxied_udp
+        edge: disable_non_proxied_udp
     config:
       rule-providers:
         # 与其他规则集一样集中维护，rules 只引用一次。

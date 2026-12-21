@@ -92,6 +92,23 @@ def load_source(path):
     return parse_source(path.read_text(encoding="utf-8"))
 
 
+def desktop_policy(source):
+    """Return only the TUN and browser settings managed by the desktop policy."""
+    verge = source["clients"]["verge"]
+    policy = verge.get("desktop-policy")
+    if policy != {"webrtc": {"chrome": "disable_non_proxied_udp", "edge": "disable_non_proxied_udp"}}:
+        raise ConfigError("clients.verge.desktop-policy 仅接受 webrtc 下的 chrome 和 edge，均须为 disable_non_proxied_udp")
+
+    tun = verge["config"].get("tun")
+    flags = ("enable", "auto-route", "strict-route")
+    if not isinstance(tun, dict) or any(tun.get(key) is not True for key in flags):
+        raise ConfigError("clients.verge.config.tun 必须启用 enable、auto-route 和 strict-route")
+    if tun.get("dns-mode") != "hijack" or tun.get("dns-hijack") != ["any:53", "tcp://any:53"]:
+        raise ConfigError("clients.verge.config.tun 需要 dns-mode: hijack 和 dns-hijack: [any:53, 'tcp://any:53']")
+    managed_tun = {key: tun[key] for key in (*flags, "dns-mode", "dns-hijack")}
+    return copy.deepcopy({"tun": managed_tun, "webrtc": policy["webrtc"]})
+
+
 def parse_source(text):
     try:
         source = yaml.load(text, Loader=UniqueLoader)
@@ -110,11 +127,19 @@ def parse_source(text):
     if not isinstance(clients, dict) or set(clients) != set(CLIENT_FILES):
         raise ConfigError("clients 必须包含 verge、cmfa、openclash")
     for name, client in clients.items():
+        if name == "verge" and isinstance(client, dict) and "windows-policy" in client:
+            if "desktop-policy" in client:
+                raise ConfigError("请仅保留 clients.verge.desktop-policy，移除旧 windows-policy")
+            client["desktop-policy"] = client.pop("windows-policy")
         allowed = {"config", "process-rules", "general"} if name == "openclash" else {"config", "process-rules"}
+        if name == "verge" and isinstance(client, dict) and "desktop-policy" in client:
+            allowed.add("desktop-policy")
         if not isinstance(client, dict) or set(client) != allowed:
             raise ConfigError(f"clients.{name} 的字段不符合源配置格式")
         if not isinstance(client["config"], dict) or type(client["process-rules"]) is not bool:
             raise ConfigError(f"clients.{name} 需要 config 映射与 process-rules 布尔值")
+    if "desktop-policy" in clients["verge"]:
+        desktop_policy(source)
     return source
 
 
@@ -446,6 +471,8 @@ def validate_clean_ip_dns(dns_policy, policy_key, group_name, message):
 
 
 def validate_config(config, name):
+    if "desktop-policy" in config or "windows-policy" in config:
+        raise ConfigError("desktop-policy 只能写在 clients.verge 下，与 config 同级")
     for key in ("dns", "sniffer", "proxy-providers", "rule-providers"):
         if not isinstance(config.get(key), dict):
             raise ConfigError(f"{name}: {key} 必须是映射")
@@ -860,10 +887,45 @@ def write_atomic(target, value, *, preserve_mode=False):
             temporary.unlink()
 
 
+class DesktopUnavailable(RuntimeError):
+    """A standalone generator or a non-desktop host can still produce profiles."""
+
+
+def apply_desktop_policy(source, action="apply"):
+    directory = Path(__file__).resolve().parent
+    root = directory.parent.parent.parent
+    if (directory != root / "static/examples/clash" or not (root / "hugo.toml").is_file()
+            or not (root / "scripts/clash_policy/__init__.py").is_file()):
+        raise DesktopUnavailable("需要完整仓库中的 scripts/clash_policy 模块")
+    if "desktop-policy" not in source["clients"]["verge"]:
+        raise DesktopUnavailable("请将源文件更新至包含 clients.verge.desktop-policy 的版本")
+    if sys.platform == "darwin":
+        platform = "macOS"
+    elif sys.platform == "win32" or (sys.platform.startswith("linux") and
+                                    (os.environ.get("WSL_DISTRO_NAME") or "microsoft" in os.uname().release.lower())):
+        platform = "Windows"
+    else:
+        raise DesktopUnavailable("仅支持 Windows、WSL 和 macOS")
+
+    # Resolve the backend from the generator's own checkout, never from --source.
+    sys.path.insert(0, str(root))
+    try:
+        from scripts.clash_policy import run
+        if platform == "macOS":
+            from scripts.clash_policy.mac_verge import Mac as Host
+        else:
+            from scripts.clash_policy.windows import Windows as Host
+    finally:
+        sys.path.pop(0)
+    print(f"核对 {platform} 本机策略")
+    if run(action, desktop_policy(source), Host()):
+        raise RuntimeError("本机设置与源策略不一致")
+
+
 def main(argv=None):
     directory = Path(__file__).resolve().parent
     parser = argparse.ArgumentParser(
-        description="从统一源生成 Clash 多端流量分流配置。仓库内无参数运行时，使用默认私有节点生成三端私有配置。",
+        description="生成三端配置。仓库内默认使用私有节点，并对 Windows、WSL 或 macOS 应用本机防泄漏策略。",
         epilog="默认路径按脚本位置定位；命令行传入的相对路径按当前工作目录解析。单独下载脚本时默认生成无私有节点的配置。",
     )
     parser.add_argument("--source", type=Path, help="唯一源 YAML，默认脚本旁 routing.yaml；显式源不自动加载美国 ISP")
@@ -876,8 +938,22 @@ def main(argv=None):
     parser.add_argument("--isp-us-node", type=Path, help="美国 HTTP ISP 参数。仓库默认调用自动读取可选的 .config/lightsail/isp-us.yaml")
     parser.add_argument("--refresh-voice-ips", action="store_true",
                         help="从 OpenAI 同步 ChatGPT Voice / Skydive 地址，替换源 YAML 同步区并生成配置；配合 --check 仅在线核对")
-    parser.add_argument("--check", action="store_true", help="只检查生成产物是否与源一致，不写文件")
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--apply", dest="apply", action="store_true", default=None,
+                        help="生成 Verge 时应用本机 TUN 和 WebRTC 策略（仓库内默认启用，显式指定时要求支持该平台）")
+    action.add_argument("--no-apply", dest="apply", action="store_false", help="只生成配置，不更改本机设置")
+    action.add_argument("--check", action="store_true", help="只检查生成产物与源是否一致，不改文件或本机设置")
+    action.add_argument("--check-policy", action="store_true", help="只检查本机 TUN 和 WebRTC 策略，不生成配置")
     args = parser.parse_args(argv)
+    if args.check_policy:
+        if args.refresh_voice_ips or args.platform not in ("all", "verge"):
+            parser.error("--check-policy 只检查桌面策略，不能与地址刷新或非桌面平台合用")
+        try:
+            apply_desktop_policy(load_source(args.source or directory / "routing.yaml"), "check")
+            return 0
+        except (ValueError, OSError, RuntimeError, ImportError) as error:
+            print(f"本机策略检查失败，{error}", file=sys.stderr)
+            return 1
     try:
         node_path, isp_path, us_path, output_dir = generation_paths(directory, args)
         args.source = args.source or directory / "routing.yaml"
@@ -923,11 +999,22 @@ def main(argv=None):
             target = output_dir / name
             write_atomic(target, value)
             print(f"已生成：{target}")
-        return 0
     except (ConfigError, OSError) as error:
         print(f"生成失败：{error}", file=sys.stderr)
         return 1
 
+    if "verge" in platforms and args.apply is not False:
+        try:
+            apply_desktop_policy(source)
+        except DesktopUnavailable as error:
+            print(f"配置已生成，未应用本机策略。{error}。", file=sys.stderr)
+            return int(args.apply is True)
+        except (ValueError, OSError, RuntimeError, ImportError) as error:
+            print(f"配置已生成，本机策略应用未完成。{error}", file=sys.stderr)
+            return 1
+    return 0
+
 
 if __name__ == "__main__":
+    sys.dont_write_bytecode = True
     sys.exit(main())
