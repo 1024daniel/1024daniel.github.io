@@ -35,9 +35,23 @@ SINGAPORE_ISP = "ISP-Singapore"
 OREGON_LIGHTSAIL = "Lightsail-Oregon"
 US_ISP = "ISP-Oregon"
 ISP_FIELDS = ("type", "server", "port", "username", "password")
-IPV6_GUARD = "AND,((RULE-SET,ai-clean-domains),(IP-CIDR6,::/0,no-resolve)),REJECT"
-AI_UDP_GUARD = "AND,((NETWORK,udp),(RULE-SET,ai-clean-domains)),REJECT"
-AI_RULES = ("RULE-SET,ai-clean-domains,AI纯净出口", "RULE-SET,ai-clean-domains,REJECT")
+IPV6_GUARD = "AND,((IP-CIDR6,::/0,no-resolve),(RULE-SET,ai-clean-domains)),REJECT"
+AI_SUB_RULE_NAME = "ai-clean-guard"
+AI_DOMAIN_RULE = f"SUB-RULE,(RULE-SET,ai-clean-domains),{AI_SUB_RULE_NAME}"
+AI_IP_RULE = f"SUB-RULE,(RULE-SET,ai-clean-ips,no-resolve),{AI_SUB_RULE_NAME}"
+AI_RULES = (AI_DOMAIN_RULE,)
+AI_CLEAN_SUB_RULES = (
+    "NETWORK,udp,REJECT",
+    "IP-CIDR6,::/0,REJECT,no-resolve",
+    "MATCH,AI纯净出口",
+    "MATCH,REJECT",
+)
+LEGACY_AI_CLEAN_SUB_RULES = (
+    "NETWORK,udp,REJECT",
+    "IP-CIDR6,::/0,REJECT,no-resolve",
+    "MATCH,节点选择",
+    "MATCH,REJECT",
+)
 # 谷歌翻译等出口敏感服务已并入 ai-clean-domains；旧源中残留的独立服务策略直接报错提示迁移。
 LEGACY_SERVICE_MARKERS = ("service-clean-domains", "服务纯净出口")
 PROCESS_PROVIDER = "ai-clean-processes"
@@ -520,11 +534,16 @@ def validate_config(config, name):
     rules = config.get("rules")
     if not isinstance(rules, list) or not rules or any(not isinstance(rule, str) for rule in rules) or rules[0] != IPV6_GUARD or rules[-1] != "MATCH,REJECT":
         raise ConfigError(f"{name}: 必须保留首条 AI IPv6 限制与末尾拒绝兜底")
-    if PROCESS_RULE in rules:
-        sub_rules = config.get("sub-rules")
-        guard_rules = sub_rules.get(PROCESS_SUB_RULE_NAME) if isinstance(sub_rules, dict) else None
-        if not isinstance(guard_rules, list) or not guard_rules or any(not isinstance(rule, str) for rule in guard_rules):
-            raise ConfigError(f"{name}: {PROCESS_RULE} 需要非空的 sub-rules.{PROCESS_SUB_RULE_NAME} 字符串列表")
+    for rule_expr, sub_rule_name in (
+        (AI_DOMAIN_RULE, AI_SUB_RULE_NAME),
+        (AI_IP_RULE, AI_SUB_RULE_NAME),
+        (PROCESS_RULE, PROCESS_SUB_RULE_NAME),
+    ):
+        if rule_expr in rules:
+            sub_rules = config.get("sub-rules")
+            guard_rules = sub_rules.get(sub_rule_name) if isinstance(sub_rules, dict) else None
+            if not isinstance(guard_rules, list) or not guard_rules or any(not isinstance(rule, str) for rule in guard_rules):
+                raise ConfigError(f"{name}: {rule_expr} 需要非空的 sub-rules.{sub_rule_name} 字符串列表")
     dns_policy = config["dns"].get("nameserver-policy", {})
     if not isinstance(dns_policy, dict):
         raise ConfigError(f"{name}: dns.nameserver-policy 必须是映射")
@@ -573,13 +592,15 @@ def adapt_direct_processes(config, enabled, name):
         raise ConfigError(f"{name}: direct-processes 需要开启进程查询")
     # 旧版 schema-version: 1 源没有 AI纯净出口组，继续允许 AI 和进程规则使用节点选择。
     has_ai_group = any(group["name"] == "AI纯净出口" for group in config["proxy-groups"])
-    ai_rule = AI_RULES[0] if has_ai_group else "RULE-SET,ai-clean-domains,节点选择"
-    expected_sub_rules = list(PROCESS_SUB_RULES if has_ai_group else LEGACY_PROCESS_SUB_RULES)
     sub_rules = config.get("sub-rules")
-    if not isinstance(sub_rules, dict) or sub_rules.get(PROCESS_SUB_RULE_NAME) != expected_sub_rules:
-        raise ConfigError(f"{name}: sub-rules.{PROCESS_SUB_RULE_NAME} 与进程保护策略不一致")
+    for sub_rule_name, expected_rules in (
+        (AI_SUB_RULE_NAME, list(AI_CLEAN_SUB_RULES if has_ai_group else LEGACY_AI_CLEAN_SUB_RULES)),
+        (PROCESS_SUB_RULE_NAME, list(PROCESS_SUB_RULES if has_ai_group else LEGACY_PROCESS_SUB_RULES)),
+    ):
+        if not isinstance(sub_rules, dict) or sub_rules.get(sub_rule_name) != expected_rules:
+            raise ConfigError(f"{name}: sub-rules.{sub_rule_name} 与保护策略不一致")
     ordered_rules = (
-        ai_rule, AI_RULES[1], PROCESS_RULE,
+        AI_DOMAIN_RULE, AI_IP_RULE, PROCESS_RULE,
         "GEOIP,private,DIRECT,no-resolve", "GEOSITE,cn,DIRECT",
         DIRECT_PROCESS_RULE, "MATCH,节点选择",
     )
@@ -740,6 +761,13 @@ def build_config(source, name, lightsail_nodes=None, isp_node=None, us_isp_node=
     adapt_direct_processes(config, client["process-rules"], name)
     direct_rules, _ = local_services(source, config)
     config["rules"][1:1] = direct_rules
+    direct_dns = config["dns"].get("direct-nameserver")
+    if direct_dns:
+        policy = config["dns"].setdefault("nameserver-policy", {})
+        for rule in direct_rules:
+            if rule.startswith("DOMAIN,") and rule.endswith(",DIRECT"):
+                domain = rule.split(",", 2)[1]
+                policy.setdefault(domain, copy.deepcopy(direct_dns))
     return config
 
 

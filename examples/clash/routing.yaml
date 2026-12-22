@@ -1219,6 +1219,8 @@ common:
     ipv6: true
     # 返回真实 A/AAAA，避免 fake-ip 无 IPv6 地址池时连带过滤普通域名的 AAAA。
     enhanced-mode: redir-host
+    # 使用 ARC 算法提升热域名缓存命中率，减少 redir-host 下经代理 DoH 的等待。
+    cache-algorithm: arc
     respect-rules: false
     default-nameserver:
       - 223.5.5.5
@@ -1228,15 +1230,15 @@ common:
       - 'https://1.1.1.1/dns-query#节点选择'
       - 'https://8.8.8.8/dns-query#节点选择'
 
-    # 单独解析机场节点域名，避免循环依赖。
+    # 单独解析机场节点域名，避免循环依赖；使用纯 IP DoH 减少首次启动对明文 bootstrap 的依赖。
     proxy-server-nameserver:
       - https://223.5.5.5/dns-query
-      - https://doh.pub/dns-query
+      - https://1.12.12.12/dns-query
 
     # DIRECT 订阅下载等直连连接独立解析，首次无节点时也能获取订阅。
     direct-nameserver:
       - https://223.5.5.5/dns-query
-      - https://doh.pub/dns-query
+      - https://1.12.12.12/dns-query
     direct-nameserver-follow-policy: false
 
     # 纯净出口域名的 DNS 跟随业务出口；仅过滤名单内域名的 AAAA / HTTPS。
@@ -1244,11 +1246,22 @@ common:
       'rule-set:ai-clean-domains':
         - 'https://1.1.1.1/dns-query#AI纯净出口&disable-ipv6=true&disable-qtype-65=true'
         - 'https://8.8.8.8/dns-query#AI纯净出口&disable-ipv6=true&disable-qtype-65=true'
+      # 直连域名（如公司内网或国内 GeoDNS 域名）走国内 DoH，避免经海外 DNS 解析偏远或 NXDOMAIN。
+      'rule-set:direct-domains':
+        - https://223.5.5.5/dns-query
+        - https://1.12.12.12/dns-query
       'geosite:cn':
         - https://223.5.5.5/dns-query
-        - https://doh.pub/dns-query
+        - https://1.12.12.12/dns-query
 
   sub-rules:
+    # 命中 ai-clean-domains 或 ai-clean-ips 后只求值一次规则集：
+    # 先显式拒绝 UDP（含 QUIC / WebRTC / STUN）与已知 IPv6 目标，再固定走 AI纯净出口，异常时 REJECT 兜底。
+    ai-clean-guard:
+      - NETWORK,udp,REJECT
+      - IP-CIDR6,::/0,REJECT,no-resolve
+      - MATCH,AI纯净出口
+      - MATCH,REJECT
     # 命中 ai-clean-processes 后只求值一次规则集：先显式拒绝所有 UDP（含私网 WebRTC / STUN / QUIC），
     # 再直连已知私网 TCP（如局域网/公司内网服务，公网代理本身不可达），随后拒绝公网已知 IPv6 目标，
     # 其余 TCP 固定走 AI纯净出口，并在代理组异常时 REJECT 兜底。
@@ -1260,9 +1273,9 @@ common:
       - MATCH,REJECT
 
   rules:
-    # 仅限制保护域名对应的已知 IPv6 目标；source 为 IPv6 不代表目标或机场出口为 IPv6。
+    # 仅限制保护域名对应的已知 IPv6 目标；IP-CIDR6 前置短路让 IPv4 流量在 O(1) 跳过域名树。
     # 必须先于本地直连及进程代理。
-    - AND,((RULE-SET,ai-clean-domains),(IP-CIDR6,::/0,no-resolve)),REJECT
+    - AND,((IP-CIDR6,::/0,no-resolve),(RULE-SET,ai-clean-domains)),REJECT
 
     # 自有服务器的公网 IPv6 前缀不一定命中 GEOIP,private。
     # 服务直连由 local-services 自动插入此处；不要把 ::/0 全部放行。
@@ -1274,17 +1287,10 @@ common:
     - RULE-SET,direct-ips,DIRECT,no-resolve
     - RULE-SET,loopback,DIRECT
 
-    # 所有已声明 AI 及出口敏感服务域名共用一个入口；显式拒绝 UDP/QUIC，不依赖代理节点是否支持 UDP。
-    - AND,((NETWORK,udp),(RULE-SET,ai-clean-domains)),REJECT
-    - RULE-SET,ai-clean-domains,AI纯净出口
-    - RULE-SET,ai-clean-domains,REJECT
-
-    # AI 服务 IP 兜底，含 ChatGPT Voice / Skydive 的实时媒体连接。
-    # IP-CIDR6 / IP-CIDR 前置短路，仅对已有目标 IP 匹配，不触发前置 DNS 解析。
-    - AND,((IP-CIDR6,::/0,no-resolve),(RULE-SET,ai-clean-ips)),REJECT
-    - AND,((NETWORK,udp),(IP-CIDR,0.0.0.0/0,no-resolve),(RULE-SET,ai-clean-ips)),REJECT
-    - RULE-SET,ai-clean-ips,AI纯净出口,no-resolve
-    - RULE-SET,ai-clean-ips,REJECT,no-resolve
+    # 所有已声明 AI 及出口敏感服务域名共用 ai-clean-guard，只求值一次规则集。
+    - SUB-RULE,(RULE-SET,ai-clean-domains),ai-clean-guard
+    # AI 服务 IP 兜底（含 ChatGPT Voice / Skydive）；no-resolve 仅对已有目标 IP 匹配，不触发前置 DNS 解析。
+    - SUB-RULE,(RULE-SET,ai-clean-ips,no-resolve),ai-clean-guard
 
     # 专用 AI 代理端口（7894，仅在配置了对应 listeners 的客户端保留，当前为 OpenClash）。
     # 客户端进程显式指向 <路由器IP>:7894 时，除前置直连例外外全部走 AI纯净出口并禁止 IPv6 与 UDP。
@@ -1333,6 +1339,8 @@ clients:
             - 'PROCESS-PATH-REGEX,(?i)^/.*/WeChat\.app/Contents/.*$'
       tun:
         enable: true
+        # TCP 走系统栈提升吞吐并降低 CPU，UDP 保持 gvisor 兼容。
+        stack: mixed
         auto-route: true
         auto-detect-interface: true
         strict-route: true
@@ -1390,9 +1398,12 @@ clients:
           listen: 0.0.0.0
           udp: true
       # OpenClash 会按文件名归入 proxy_provider；避免与其它配置的 airport.yaml 共用缓存。
+      # 路由器端将测速周期放宽至 600 秒（url-test 组自动继承），降低后台探测开销。
       proxy-providers:
         airport:
           path: ./proxy_provider/routing-unified-airport.yaml
+          health-check:
+            interval: 600
     # 本地生成 OpenClash 原生 .conf 的 [General]，由插件覆盖本次运行参数。
     # 这些不是 Mihomo 字段；不永久改写全局设置，不管理设备或网络服务。
     # 首次导入仍需确认 Meta、关闭 Smart/Oix，并将生成模块仅关联本配置。

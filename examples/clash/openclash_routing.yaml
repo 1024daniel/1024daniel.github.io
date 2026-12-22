@@ -20,7 +20,7 @@ proxy-providers:
     health-check:
       enable: true
       url: https://cp.cloudflare.com/generate_204
-      interval: 300
+      interval: 600
       timeout: 3000
       lazy: true
       expected-status: 204
@@ -48,7 +48,7 @@ proxy-groups:
 - name: 日本节点自动选择
   type: url-test
   url: https://cp.cloudflare.com/generate_204
-  interval: 300
+  interval: 600
   timeout: 3000
   expected-status: 204
   tolerance: 50
@@ -61,7 +61,7 @@ proxy-groups:
 - name: 美国节点自动选择
   type: url-test
   url: https://cp.cloudflare.com/generate_204
-  interval: 300
+  interval: 600
   timeout: 3000
   expected-status: 204
   tolerance: 50
@@ -75,7 +75,7 @@ proxy-groups:
 - name: 新加坡节点自动选择
   type: url-test
   url: https://cp.cloudflare.com/generate_204
-  interval: 300
+  interval: 600
   timeout: 3000
   expected-status: 204
   tolerance: 50
@@ -88,7 +88,7 @@ proxy-groups:
 - name: 台湾节点自动选择
   type: url-test
   url: https://cp.cloudflare.com/generate_204
-  interval: 300
+  interval: 600
   timeout: 3000
   expected-status: 204
   tolerance: 50
@@ -101,7 +101,7 @@ proxy-groups:
 - name: 自动选择
   type: url-test
   url: https://cp.cloudflare.com/generate_204
-  interval: 300
+  interval: 600
   timeout: 3000
   expected-status: 204
   tolerance: 50
@@ -1107,6 +1107,7 @@ dns:
   enable: true
   ipv6: true
   enhanced-mode: redir-host
+  cache-algorithm: arc
   respect-rules: false
   default-nameserver:
   - 223.5.5.5
@@ -1116,30 +1117,34 @@ dns:
   - https://8.8.8.8/dns-query#节点选择
   proxy-server-nameserver:
   - https://223.5.5.5/dns-query
-  - https://doh.pub/dns-query
+  - https://1.12.12.12/dns-query
   direct-nameserver:
   - https://223.5.5.5/dns-query
-  - https://doh.pub/dns-query
+  - https://1.12.12.12/dns-query
   direct-nameserver-follow-policy: false
   nameserver-policy:
     rule-set:ai-clean-domains:
     - https://1.1.1.1/dns-query#AI纯净出口&disable-ipv6=true&disable-qtype-65=true
     - https://8.8.8.8/dns-query#AI纯净出口&disable-ipv6=true&disable-qtype-65=true
+    rule-set:direct-domains:
+    - https://223.5.5.5/dns-query
+    - https://1.12.12.12/dns-query
     geosite:cn:
     - https://223.5.5.5/dns-query
-    - https://doh.pub/dns-query
+    - https://1.12.12.12/dns-query
+sub-rules:
+  ai-clean-guard:
+  - NETWORK,udp,REJECT
+  - IP-CIDR6,::/0,REJECT,no-resolve
+  - MATCH,AI纯净出口
+  - MATCH,REJECT
 rules:
-- AND,((RULE-SET,ai-clean-domains),(IP-CIDR6,::/0,no-resolve)),REJECT
+- AND,((IP-CIDR6,::/0,no-resolve),(RULE-SET,ai-clean-domains)),REJECT
 - RULE-SET,direct-domains,DIRECT
 - RULE-SET,direct-ips,DIRECT,no-resolve
 - RULE-SET,loopback,DIRECT
-- AND,((NETWORK,udp),(RULE-SET,ai-clean-domains)),REJECT
-- RULE-SET,ai-clean-domains,AI纯净出口
-- RULE-SET,ai-clean-domains,REJECT
-- AND,((IP-CIDR6,::/0,no-resolve),(RULE-SET,ai-clean-ips)),REJECT
-- AND,((NETWORK,udp),(IP-CIDR,0.0.0.0/0,no-resolve),(RULE-SET,ai-clean-ips)),REJECT
-- RULE-SET,ai-clean-ips,AI纯净出口,no-resolve
-- RULE-SET,ai-clean-ips,REJECT,no-resolve
+- SUB-RULE,(RULE-SET,ai-clean-domains),ai-clean-guard
+- SUB-RULE,(RULE-SET,ai-clean-ips,no-resolve),ai-clean-guard
 - AND,((IN-PORT,7894),(IP-CIDR6,::/0,no-resolve)),REJECT
 - AND,((IN-PORT,7894),(NETWORK,udp)),REJECT
 - IN-PORT,7894,AI纯净出口
