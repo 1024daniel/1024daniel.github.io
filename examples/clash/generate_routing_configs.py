@@ -40,12 +40,24 @@ AI_UDP_GUARD = "AND,((NETWORK,udp),(RULE-SET,ai-clean-domains)),REJECT"
 AI_RULES = ("RULE-SET,ai-clean-domains,AI纯净出口", "RULE-SET,ai-clean-domains,REJECT")
 # 谷歌翻译等出口敏感服务已并入 ai-clean-domains；旧源中残留的独立服务策略直接报错提示迁移。
 LEGACY_SERVICE_MARKERS = ("service-clean-domains", "服务纯净出口")
-PROCESS_GUARDS = (
-    "AND,((RULE-SET,claude-processes),(IP-CIDR6,::/0,no-resolve)),REJECT",
-    "AND,((NETWORK,udp),(RULE-SET,claude-processes)),REJECT",
+PROCESS_PROVIDER = "ai-clean-processes"
+LEGACY_PROCESS_PROVIDER = "claude-processes"
+PROCESS_SUB_RULE_NAME = "ai-process-guard"
+PROCESS_RULE = f"SUB-RULE,(RULE-SET,{PROCESS_PROVIDER}),{PROCESS_SUB_RULE_NAME}"
+PROCESS_SUB_RULES = (
+    "NETWORK,udp,REJECT",
+    "GEOIP,private,DIRECT,no-resolve",
+    "IP-CIDR6,::/0,REJECT,no-resolve",
+    "MATCH,AI纯净出口",
+    "MATCH,REJECT",
 )
-PROCESS_RULES = ("RULE-SET,claude-processes,AI纯净出口", "RULE-SET,claude-processes,REJECT")
-LEGACY_PROCESS_RULES = ("RULE-SET,claude-processes,节点选择", "RULE-SET,claude-processes,REJECT")
+LEGACY_PROCESS_SUB_RULES = (
+    "NETWORK,udp,REJECT",
+    "GEOIP,private,DIRECT,no-resolve",
+    "IP-CIDR6,::/0,REJECT,no-resolve",
+    "MATCH,节点选择",
+    "MATCH,REJECT",
+)
 DIRECT_PROCESS_RULE = "RULE-SET,direct-processes,DIRECT"
 HEADER = "# 自动生成，请编辑 routing.yaml 后运行 generate_routing_configs.py；不要手改此文件。\n"
 OPENCLASH_GENERAL_KEYS = set("""
@@ -479,7 +491,12 @@ def validate_config(config, name):
     for key in ("proxy-providers", "rule-providers"):
         if any(not isinstance(value, dict) for value in config[key].values()):
             raise ConfigError(f"{name}: {key} 中每个 provider 必须是映射")
-    for key in ("claude-processes", "ai-clean-domains"):
+    if (LEGACY_PROCESS_PROVIDER in config["rule-providers"]
+        or any(LEGACY_PROCESS_PROVIDER in rule for rule in (config.get("rules") if isinstance(config.get("rules"), list) else ()))):
+        raise ConfigError(
+            f"{name}: {LEGACY_PROCESS_PROVIDER} 已迁移为 {PROCESS_PROVIDER} 与 sub-rules.{PROCESS_SUB_RULE_NAME}，请同步更新源配置"
+        )
+    for key in (PROCESS_PROVIDER, "ai-clean-domains"):
         provider = config["rule-providers"].get(key)
         if not isinstance(provider, dict) or not isinstance(provider.get("payload"), list) or any(
             not isinstance(value, str) for value in provider["payload"]
@@ -503,6 +520,11 @@ def validate_config(config, name):
     rules = config.get("rules")
     if not isinstance(rules, list) or not rules or any(not isinstance(rule, str) for rule in rules) or rules[0] != IPV6_GUARD or rules[-1] != "MATCH,REJECT":
         raise ConfigError(f"{name}: 必须保留首条 AI IPv6 限制与末尾拒绝兜底")
+    if PROCESS_RULE in rules:
+        sub_rules = config.get("sub-rules")
+        guard_rules = sub_rules.get(PROCESS_SUB_RULE_NAME) if isinstance(sub_rules, dict) else None
+        if not isinstance(guard_rules, list) or not guard_rules or any(not isinstance(rule, str) for rule in guard_rules):
+            raise ConfigError(f"{name}: {PROCESS_RULE} 需要非空的 sub-rules.{PROCESS_SUB_RULE_NAME} 字符串列表")
     dns_policy = config["dns"].get("nameserver-policy", {})
     if not isinstance(dns_policy, dict):
         raise ConfigError(f"{name}: dns.nameserver-policy 必须是映射")
@@ -552,9 +574,12 @@ def adapt_direct_processes(config, enabled, name):
     # 旧版 schema-version: 1 源没有 AI纯净出口组，继续允许 AI 和进程规则使用节点选择。
     has_ai_group = any(group["name"] == "AI纯净出口" for group in config["proxy-groups"])
     ai_rule = AI_RULES[0] if has_ai_group else "RULE-SET,ai-clean-domains,节点选择"
-    process_rules = PROCESS_RULES if has_ai_group else LEGACY_PROCESS_RULES
+    expected_sub_rules = list(PROCESS_SUB_RULES if has_ai_group else LEGACY_PROCESS_SUB_RULES)
+    sub_rules = config.get("sub-rules")
+    if not isinstance(sub_rules, dict) or sub_rules.get(PROCESS_SUB_RULE_NAME) != expected_sub_rules:
+        raise ConfigError(f"{name}: sub-rules.{PROCESS_SUB_RULE_NAME} 与进程保护策略不一致")
     ordered_rules = (
-        ai_rule, AI_RULES[1], *process_rules,
+        ai_rule, AI_RULES[1], PROCESS_RULE,
         "GEOIP,private,DIRECT,no-resolve", "GEOSITE,cn,DIRECT",
         DIRECT_PROCESS_RULE, "MATCH,节点选择",
     )
@@ -698,8 +723,13 @@ def build_config(source, name, lightsail_nodes=None, isp_node=None, us_isp_node=
             raise ConfigError("openclash: 网关配置必须关闭终端进程规则")
         validate_openclash_general(client["general"])
     if not client["process-rules"]:
-        config["rule-providers"].pop("claude-processes", None)
-        config["rules"] = [rule for rule in config["rules"] if "RULE-SET,claude-processes" not in rule]
+        config["rule-providers"].pop(PROCESS_PROVIDER, None)
+        config["rules"] = [rule for rule in config["rules"] if f"RULE-SET,{PROCESS_PROVIDER}" not in rule]
+        sub_rules = config.get("sub-rules")
+        if isinstance(sub_rules, dict):
+            sub_rules.pop(PROCESS_SUB_RULE_NAME, None)
+            if not sub_rules:
+                config.pop("sub-rules", None)
         config["find-process-mode"] = "off"
     listeners = config.get("listeners")
     has_ai_port = isinstance(listeners, list) and any(

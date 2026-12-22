@@ -112,31 +112,33 @@ proxy-groups:
   exclude-filter: (?i)(🇭🇰|🇲🇴|🇷🇺|香港|澳門|澳门|俄罗斯|俄羅斯|Hong ?Kong|Macau|Macao|Russia|Moscow|(^|[^A-Za-z])(HK|HKG|MO|MFM|RU|RUS)([^A-Za-z]|$))
   empty-fallback: REJECT
 rule-providers:
-  claude-processes:
+  ai-clean-processes:
     type: inline
     behavior: classical
     payload:
     - PROCESS-NAME,Claude.exe
+    - PROCESS-NAME,ChatGPT.exe
     - PROCESS-NAME,Code.exe
     - PROCESS-NAME,Code - Insiders.exe
+    - PROCESS-NAME,Cursor.exe
+    - PROCESS-NAME,Windsurf.exe
     - PROCESS-NAME,Antigravity.exe
     - PROCESS-NAME,agy.exe
-    - PROCESS-PATH-REGEX,(?i)^[a-z]:\\.*(\.antigravity[^\\]*|\.gemini\\antigravity|\.vscode(-insiders)?\\extensions\\google\.google-antigravity-[^\\]+|(Programs|Program
-      Files|AppData\\Local)\\Antigravity)\\.*language_server[^\\]*\.exe$
-    - PROCESS-PATH-REGEX,(?i)^/.*/Claude\.app/Contents/.*$
-    - PROCESS-PATH-REGEX,(?i)^/.*/ChatGPT\.app/Contents/.*$
-    - PROCESS-PATH-REGEX,(?i)^/.*/\.codex/skydive/Skydive\.app/Contents/.*$
-    - PROCESS-PATH-REGEX,(?i)^/.*/Visual Studio Code( - Insiders)?\.app/Contents/.*$
-    - PROCESS-PATH-REGEX,(?i)^/.*/Antigravity\.app/Contents/.*$
+    - PROCESS-NAME,codex.exe
     - PROCESS-NAME,claude
     - PROCESS-NAME,agy
-    - PROCESS-PATH-REGEX,^/.*/\.local/share/claude/versions/[^/]+$
-    - PROCESS-PATH-REGEX,^/.*/Library/Application Support/Claude/claude-code/[^/]+/[^/]+$
-    - PROCESS-PATH-REGEX,^/.*/\.vscode(-server)?(-insiders)?/extensions/anthropic\.claude-code-[^/]+/resources/(native-binary|native-binaries/[^/]+)/claude$
-    - PROCESS-PATH-REGEX,^/.*/(\.antigravity[^/]*|\.gemini/antigravity|\.vscode(-server)?(-insiders)?/extensions/google\.google-antigravity-[^/]+)/(.*/)?language_server[^/]*$
-    - PROCESS-PATH-REGEX,^/.*/\.vscode-server(-insiders)?/(bin/[^/]+|cli/servers/[^/]+/server)/node$
+    - PROCESS-NAME,codex
     - AND,((IN-PORT,7893),(PROCESS-NAME,ssh))
     - AND,((IN-PORT,7893),(PROCESS-NAME,ssh.exe))
+    - PROCESS-PATH-REGEX,(?i)^/.*/(Claude|ChatGPT|Visual Studio Code( - Insiders)?|Cursor|Windsurf|Antigravity)\.app/Contents/.*$
+    - PROCESS-PATH-REGEX,(?i)^/.*/\.codex/skydive/Skydive\.app/Contents/.*$
+    - PROCESS-PATH-REGEX,(?i)^[a-z]:\\.*(\.antigravity[^\\]*|\.gemini\\antigravity|\.vscode(-insiders)?\\extensions\\google\.google-antigravity-[^\\]+|(Programs|Program
+      Files|AppData\\Local)\\Antigravity)\\.*language_server[^\\]*\.exe$
+    - PROCESS-PATH-REGEX,^/.*/\.local/share/claude/versions/[^/]+$
+    - PROCESS-PATH-REGEX,^/.*/Library/Application Support/Claude/claude-code/[^/]+/[^/]+$
+    - PROCESS-PATH-REGEX,^/.*/(\.vscode(-server)?(-insiders)?|\.antigravity(-server)?|\.cursor(-server)?)/extensions/anthropic\.claude-code-[^/]+/resources/(native-binary|native-binaries/[^/]+)/claude$
+    - PROCESS-PATH-REGEX,^/.*/(\.antigravity[^/]*|\.gemini/antigravity|\.vscode(-server)?(-insiders)?/extensions/google\.google-antigravity-[^/]+)/(.*/)?language_server[^/]*$
+    - PROCESS-PATH-REGEX,^/.*/(\.vscode-server(-insiders)?|\.antigravity-server|\.cursor-server)/(bin/[^/]+|cli/servers/[^/]+/server)/node$
   ai-clean-domains:
     type: inline
     behavior: domain
@@ -1159,6 +1161,13 @@ dns:
     geosite:cn:
     - https://223.5.5.5/dns-query
     - https://doh.pub/dns-query
+sub-rules:
+  ai-process-guard:
+  - NETWORK,udp,REJECT
+  - GEOIP,private,DIRECT,no-resolve
+  - IP-CIDR6,::/0,REJECT,no-resolve
+  - MATCH,AI纯净出口
+  - MATCH,REJECT
 rules:
 - AND,((RULE-SET,ai-clean-domains),(IP-CIDR6,::/0,no-resolve)),REJECT
 - RULE-SET,direct-domains,DIRECT
@@ -1171,10 +1180,7 @@ rules:
 - AND,((NETWORK,udp),(IP-CIDR,0.0.0.0/0,no-resolve),(RULE-SET,ai-clean-ips)),REJECT
 - RULE-SET,ai-clean-ips,AI纯净出口,no-resolve
 - RULE-SET,ai-clean-ips,REJECT,no-resolve
-- AND,((RULE-SET,claude-processes),(IP-CIDR6,::/0,no-resolve)),REJECT
-- AND,((NETWORK,udp),(RULE-SET,claude-processes)),REJECT
-- RULE-SET,claude-processes,AI纯净出口
-- RULE-SET,claude-processes,REJECT
+- SUB-RULE,(RULE-SET,ai-clean-processes),ai-process-guard
 - GEOIP,private,DIRECT,no-resolve
 - GEOSITE,cn,DIRECT
 - RULE-SET,direct-processes,DIRECT
