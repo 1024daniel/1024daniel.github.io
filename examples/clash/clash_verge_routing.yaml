@@ -118,6 +118,7 @@ rule-providers:
     payload:
     - PROCESS-NAME,Claude.exe
     - PROCESS-NAME,ChatGPT.exe
+    - PROCESS-NAME,Gemini.exe
     - PROCESS-NAME,Code.exe
     - PROCESS-NAME,Code - Insiders.exe
     - PROCESS-NAME,Cursor.exe
@@ -130,7 +131,7 @@ rule-providers:
     - PROCESS-NAME,codex
     - AND,((IN-PORT,7893),(PROCESS-NAME,ssh))
     - AND,((IN-PORT,7893),(PROCESS-NAME,ssh.exe))
-    - PROCESS-PATH-REGEX,(?i)^/.*/(Claude|ChatGPT|Visual Studio Code( - Insiders)?|Cursor|Windsurf|Antigravity)\.app/Contents/.*$
+    - PROCESS-PATH-REGEX,(?i)^/.*/(Claude|ChatGPT|Gemini|Visual Studio Code( - Insiders)?|Cursor|Windsurf|Antigravity)\.app/Contents/.*$
     - PROCESS-PATH-REGEX,(?i)^/.*/\.codex/skydive/Skydive\.app/Contents/.*$
     - PROCESS-PATH-REGEX,(?i)^[a-z]:\\.*(\.antigravity[^\\]*|\.gemini\\antigravity|\.vscode(-insiders)?\\extensions\\google\.google-antigravity-[^\\]+|(Programs|Program
       Files|AppData\\Local)\\Antigravity)\\.*language_server[^\\]*\.exe$

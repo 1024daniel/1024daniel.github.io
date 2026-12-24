@@ -132,6 +132,7 @@ common:
         # Windows 桌面、原生 CLI 及插件内置 CLI；进程名匹配忽略大小写。
         - 'PROCESS-NAME,Claude.exe'
         - 'PROCESS-NAME,ChatGPT.exe'
+        - 'PROCESS-NAME,Gemini.exe'
         # 覆盖插件宿主自身的请求；也会让 VS Code / Cursor / Windsurf 等编辑器和扩展的连接走 AI纯净出口组。
         - 'PROCESS-NAME,Code.exe'
         - 'PROCESS-NAME,Code - Insiders.exe'
@@ -152,7 +153,7 @@ common:
         - 'AND,((IN-PORT,7893),(PROCESS-NAME,ssh))'
         - 'AND,((IN-PORT,7893),(PROCESS-NAME,ssh.exe))'
         # macOS：合并同类应用包路径匹配主程序及 Helper（不依赖固定安装目录）。
-        - 'PROCESS-PATH-REGEX,(?i)^/.*/(Claude|ChatGPT|Visual Studio Code( - Insiders)?|Cursor|Windsurf|Antigravity)\.app/Contents/.*$'
+        - 'PROCESS-PATH-REGEX,(?i)^/.*/(Claude|ChatGPT|Gemini|Visual Studio Code( - Insiders)?|Cursor|Windsurf|Antigravity)\.app/Contents/.*$'
         # ChatGPT 自带 Skydive，也会从 ~/.codex/skydive 下的副本启动它和 SkydiveHelper。
         - 'PROCESS-PATH-REGEX,(?i)^/.*/\.codex/skydive/Skydive\.app/Contents/.*$'
         # Windows Antigravity 独立/插件内嵌的 language_server。
@@ -1357,6 +1358,9 @@ clients:
           payload:
             - 'PROCESS-NAME,com.anthropic.claude'
             - 'PROCESS-NAME,com.openai.chatgpt'
+            - 'PROCESS-NAME,com.google.android.apps.bard'
+            # 可选：部分 Android 设备上 Gemini 请求由 Google App 宿主发起，按需取消注释（会影响整个 Google 搜索 / Discover 流量）。
+            # - 'PROCESS-NAME,com.google.android.googlequicksearchbox'
             # 可选：整个 Termux 的连接都会优先代理。
             # - 'PROCESS-NAME,com.termux'
         direct-processes:
