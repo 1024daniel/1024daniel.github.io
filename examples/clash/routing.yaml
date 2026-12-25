@@ -1256,7 +1256,7 @@ common:
         - https://1.12.12.12/dns-query
 
   sub-rules:
-    # 命中 ai-clean-domains 或 ai-clean-ips 后只求值一次规则集：
+    # AI 域名、目标 IP 和专用入站端口共用以下策略。
     # 先显式拒绝 UDP（含 QUIC / WebRTC / STUN）与已知 IPv6 目标，再固定走 AI纯净出口，异常时 REJECT 兜底。
     ai-clean-guard:
       - NETWORK,udp,REJECT
@@ -1292,13 +1292,8 @@ common:
     - SUB-RULE,(RULE-SET,ai-clean-domains),ai-clean-guard
     # AI 服务 IP 兜底（含 ChatGPT Voice / Skydive）；no-resolve 仅对已有目标 IP 匹配，不触发前置 DNS 解析。
     - SUB-RULE,(RULE-SET,ai-clean-ips,no-resolve),ai-clean-guard
-
-    # 专用 AI 代理端口（7894，仅在配置了对应 listeners 的客户端保留，当前为 OpenClash）。
-    # 客户端进程显式指向 <路由器IP>:7894 时，除前置直连例外外全部走 AI纯净出口并禁止 IPv6 与 UDP。
-    - AND,((IN-PORT,7894),(IP-CIDR6,::/0,no-resolve)),REJECT
-    - AND,((IN-PORT,7894),(NETWORK,udp)),REJECT
-    - IN-PORT,7894,AI纯净出口
-    - IN-PORT,7894,REJECT
+    # 仅在监听 7894 的客户端保留（当前为 OpenClash），前置直连例外仍然生效。
+    - SUB-RULE,(IN-PORT,7894),ai-clean-guard
 
     # 进程规则必须位于私网、国内直连之前；通过 SUB-RULE 仅求值一次规则集，再进入 ai-process-guard 处理。
     - SUB-RULE,(RULE-SET,ai-clean-processes),ai-process-guard

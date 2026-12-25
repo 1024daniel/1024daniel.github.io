@@ -39,7 +39,9 @@ IPV6_GUARD = "AND,((IP-CIDR6,::/0,no-resolve),(RULE-SET,ai-clean-domains)),REJEC
 AI_SUB_RULE_NAME = "ai-clean-guard"
 AI_DOMAIN_RULE = f"SUB-RULE,(RULE-SET,ai-clean-domains),{AI_SUB_RULE_NAME}"
 AI_IP_RULE = f"SUB-RULE,(RULE-SET,ai-clean-ips,no-resolve),{AI_SUB_RULE_NAME}"
-AI_RULES = (AI_DOMAIN_RULE,)
+AI_RULES = (AI_DOMAIN_RULE, AI_IP_RULE)
+AI_PORT = 7894
+AI_PORT_RULE = f"SUB-RULE,(IN-PORT,{AI_PORT}),{AI_SUB_RULE_NAME}"
 AI_CLEAN_SUB_RULES = (
     "NETWORK,udp,REJECT",
     "IP-CIDR6,::/0,REJECT,no-resolve",
@@ -534,20 +536,21 @@ def validate_config(config, name):
     rules = config.get("rules")
     if not isinstance(rules, list) or not rules or any(not isinstance(rule, str) for rule in rules) or rules[0] != IPV6_GUARD or rules[-1] != "MATCH,REJECT":
         raise ConfigError(f"{name}: 必须保留首条 AI IPv6 限制与末尾拒绝兜底")
-    for rule_expr, sub_rule_name in (
-        (AI_DOMAIN_RULE, AI_SUB_RULE_NAME),
-        (AI_IP_RULE, AI_SUB_RULE_NAME),
-        (PROCESS_RULE, PROCESS_SUB_RULE_NAME),
+    # 在按客户端裁剪进程规则之前校验共享策略，覆盖关闭进程查询的网关。
+    # 旧版 schema-version: 1 源没有 AI纯净出口组，仍允许使用节点选择。
+    has_ai_group = "AI纯净出口" in names
+    sub_rules = config.get("sub-rules")
+    for triggers, sub_rule_name, expected in (
+        ((*AI_RULES, AI_PORT_RULE), AI_SUB_RULE_NAME, AI_CLEAN_SUB_RULES if has_ai_group else LEGACY_AI_CLEAN_SUB_RULES),
+        ((PROCESS_RULE,), PROCESS_SUB_RULE_NAME, PROCESS_SUB_RULES if has_ai_group else LEGACY_PROCESS_SUB_RULES),
     ):
-        if rule_expr in rules:
-            sub_rules = config.get("sub-rules")
-            guard_rules = sub_rules.get(sub_rule_name) if isinstance(sub_rules, dict) else None
-            if not isinstance(guard_rules, list) or not guard_rules or any(not isinstance(rule, str) for rule in guard_rules):
-                raise ConfigError(f"{name}: {rule_expr} 需要非空的 sub-rules.{sub_rule_name} 字符串列表")
+        if any(rule in rules for rule in triggers):
+            if not isinstance(sub_rules, dict) or sub_rules.get(sub_rule_name) != list(expected):
+                raise ConfigError(f"{name}: sub-rules.{sub_rule_name} 与保护策略不一致")
     dns_policy = config["dns"].get("nameserver-policy", {})
     if not isinstance(dns_policy, dict):
         raise ConfigError(f"{name}: dns.nameserver-policy 必须是映射")
-    if "AI纯净出口" in names:
+    if has_ai_group:
         validate_clean_ip_dns(
             dns_policy,
             "rule-set:ai-clean-domains",
@@ -590,17 +593,8 @@ def adapt_direct_processes(config, enabled, name):
         return
     if config.get("find-process-mode") == "off":
         raise ConfigError(f"{name}: direct-processes 需要开启进程查询")
-    # 旧版 schema-version: 1 源没有 AI纯净出口组，继续允许 AI 和进程规则使用节点选择。
-    has_ai_group = any(group["name"] == "AI纯净出口" for group in config["proxy-groups"])
-    sub_rules = config.get("sub-rules")
-    for sub_rule_name, expected_rules in (
-        (AI_SUB_RULE_NAME, list(AI_CLEAN_SUB_RULES if has_ai_group else LEGACY_AI_CLEAN_SUB_RULES)),
-        (PROCESS_SUB_RULE_NAME, list(PROCESS_SUB_RULES if has_ai_group else LEGACY_PROCESS_SUB_RULES)),
-    ):
-        if not isinstance(sub_rules, dict) or sub_rules.get(sub_rule_name) != expected_rules:
-            raise ConfigError(f"{name}: sub-rules.{sub_rule_name} 与保护策略不一致")
     ordered_rules = (
-        AI_DOMAIN_RULE, AI_IP_RULE, PROCESS_RULE,
+        *AI_RULES, PROCESS_RULE,
         "GEOIP,private,DIRECT,no-resolve", "GEOSITE,cn,DIRECT",
         DIRECT_PROCESS_RULE, "MATCH,节点选择",
     )
@@ -754,10 +748,11 @@ def build_config(source, name, lightsail_nodes=None, isp_node=None, us_isp_node=
         config["find-process-mode"] = "off"
     listeners = config.get("listeners")
     has_ai_port = isinstance(listeners, list) and any(
-        isinstance(item, dict) and item.get("port") == 7894 for item in listeners
+        isinstance(item, dict) and item.get("port") == AI_PORT for item in listeners
     )
     if not has_ai_port:
-        config["rules"] = [rule for rule in config["rules"] if "IN-PORT,7894" not in rule]
+        # 同时兼容旧模板中分开写的 AND 和 IN-PORT 规则。
+        config["rules"] = [rule for rule in config["rules"] if f"IN-PORT,{AI_PORT}" not in rule]
     adapt_direct_processes(config, client["process-rules"], name)
     direct_rules, _ = local_services(source, config)
     config["rules"][1:1] = direct_rules

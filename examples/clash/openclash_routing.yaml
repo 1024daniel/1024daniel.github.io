@@ -1145,10 +1145,7 @@ rules:
 - RULE-SET,loopback,DIRECT
 - SUB-RULE,(RULE-SET,ai-clean-domains),ai-clean-guard
 - SUB-RULE,(RULE-SET,ai-clean-ips,no-resolve),ai-clean-guard
-- AND,((IN-PORT,7894),(IP-CIDR6,::/0,no-resolve)),REJECT
-- AND,((IN-PORT,7894),(NETWORK,udp)),REJECT
-- IN-PORT,7894,AI纯净出口
-- IN-PORT,7894,REJECT
+- SUB-RULE,(IN-PORT,7894),ai-clean-guard
 - GEOIP,private,DIRECT,no-resolve
 - GEOSITE,cn,DIRECT
 - MATCH,节点选择
