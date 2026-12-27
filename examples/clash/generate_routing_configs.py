@@ -33,6 +33,12 @@ SINGAPORE_LIGHTSAIL = "Lightsail-Singapore"
 LEGACY_LIGHTSAIL_NAMES = ("Lightsail", "lightsail-singapore")
 SINGAPORE_ISP = "ISP-Singapore"
 OREGON_LIGHTSAIL = "Lightsail-Oregon"
+TOKYO_LIGHTSAIL = "Lightsail-Tokyo"
+TOKYO_RELAY = "东京固定出口-自动中转"
+TOKYO_DIALERS = {
+    f"{TOKYO_LIGHTSAIL}-经日本": "东京前置-常规",
+    f"{TOKYO_LIGHTSAIL}-经AWS日本": "东京前置-AWS",
+}
 US_ISP = "ISP-Oregon"
 ISP_FIELDS = ("type", "server", "port", "username", "password")
 IPV6_GUARD = "AND,((IP-CIDR6,::/0,no-resolve),(RULE-SET,ai-clean-domains)),REJECT"
@@ -137,6 +143,14 @@ def desktop_policy(source):
     return copy.deepcopy({"tun": managed_tun, "webrtc": policy["webrtc"]})
 
 
+def validate_tokyo_relay(policy, location):
+    timings = {"tolerance", "fallback-interval", "fallback-timeout"}
+    if (not isinstance(policy, dict) or set(policy) != timings | {"enabled"}
+        or type(policy["enabled"]) is not bool
+        or any(type(policy[key]) is not int or policy[key] <= 0 for key in timings)):
+        raise ConfigError(f"{location} 需要布尔 enabled 和正整数 tolerance、fallback-interval、fallback-timeout")
+
+
 def parse_source(text):
     try:
         source = yaml.load(text, Loader=UniqueLoader)
@@ -147,8 +161,10 @@ def parse_source(text):
         raise ConfigError(f"源 YAML 格式错误{location}；未输出可能含凭据的原文") from None
     if not isinstance(source, dict) or type(source.get("schema-version")) is not int or source.get("schema-version") != 1:
         raise ConfigError("源配置需要 schema-version: 1")
-    if set(source) != {"schema-version", "common", "clients", "local-services"}:
+    if set(source) - {"tokyo-relay"} != {"schema-version", "common", "clients", "local-services"}:
         raise ConfigError("源配置需要 schema-version/common/clients/local-services")
+    if "tokyo-relay" in source:
+        validate_tokyo_relay(source["tokyo-relay"], "tokyo-relay")
     if not isinstance(source["common"], dict):
         raise ConfigError("common 必须是配置映射")
     clients = source["clients"]
@@ -162,6 +178,9 @@ def parse_source(text):
         allowed = {"config", "process-rules", "general"} if name == "openclash" else {"config", "process-rules"}
         if name == "verge" and isinstance(client, dict) and "desktop-policy" in client:
             allowed.add("desktop-policy")
+        if isinstance(client, dict) and "tokyo-relay" in client:
+            allowed.add("tokyo-relay")
+            validate_tokyo_relay(client["tokyo-relay"], f"clients.{name}.tokyo-relay")
         if not isinstance(client, dict) or set(client) != allowed:
             raise ConfigError(f"clients.{name} 的字段不符合源配置格式")
         if not isinstance(client["config"], dict) or type(client["process-rules"]) is not bool:
@@ -324,8 +343,50 @@ def is_lightsail_node(node):
     return node.get("type") in ("ss", "vless") and node["name"].casefold().startswith("lightsail-")
 
 
-def add_private_choices(config, private_nodes, resolved, isp_node, us_node):
-    """Add private choices without changing the default ISP endpoint."""
+def add_tokyo_relay(config, resolved, ai, policy):
+    """Keep the exit fixed while switching the dialer of a paired Tokyo node."""
+    tokyo = next((node for node in resolved if node["name"] == TOKYO_LIGHTSAIL), None)
+    if (not tokyo or tokyo["type"] != "vless" or tokyo.get("network", "tcp") != "tcp"
+        or tokyo.get("tls") is not True or tokyo.get("flow") != "xtls-rprx-vision"
+        or not isinstance(tokyo.get("reality-opts"), dict) or not tokyo["reality-opts"].get("public-key")
+        or "dialer-proxy" in tokyo):
+        return
+
+    proxies, groups = config["proxies"], config["proxy-groups"]
+    reserved = {TOKYO_RELAY, *TOKYO_DIALERS, *TOKYO_DIALERS.values()}
+    if any(item.get("name") in reserved for item in proxies + groups):
+        raise ConfigError("东京自动中转与已有节点或策略组重名，请移除手工副本或关闭 tokyo-relay")
+    japan = next(g for g in groups if g["name"] == "日本节点自动选择")
+    pattern = japan.get("filter")
+    hc = config["proxy-providers"].get("airport", {}).get("health-check")
+    if (japan.get("type") != "url-test" or japan.get("use") != ["airport"]
+        or not isinstance(pattern, str) or not pattern.startswith("(?i)(")
+        or not isinstance(hc, dict) or hc.get("enable") is not True or not hc.get("url")
+        or hc["url"] != japan.get("url") or hc.get("expected-status") != 204
+        or any(type(hc.get(k)) is not int or hc[k] <= 0 for k in ("interval", "timeout"))):
+        raise ConfigError("东京自动中转需要日本节点自动选择的日本筛选规则和 airport 的 HTTP 204 健康检查")
+
+    # Only provider nodes are eligible as dialers. Probe the entire chains separately.
+    regular, aws = TOKYO_DIALERS.values()
+    probe = {"url": hc["url"], "expected-status": 204, "lazy": False, "empty-fallback": "REJECT"}
+    front = {"type": "url-test", **probe, "interval": hc["interval"], "timeout": hc["timeout"],
+             "tolerance": policy["tolerance"], "exclude-type": "Direct|Compatible|Pass|PassRule|Reject|RejectDrop"}
+    additions = [
+        {"name": regular, **front, "use": ["airport"], "filter": pattern, "exclude-filter": "(?i)AWS"},
+        {"name": aws, **front, "use": ["airport"], "filter": "(?i)^(?=.*AWS).*" + pattern.removeprefix("(?i)")},
+        {"name": TOKYO_RELAY, "type": "fallback", **probe, "proxies": [*TOKYO_DIALERS, TOKYO_LIGHTSAIL],
+         "interval": policy["fallback-interval"], "timeout": policy["fallback-timeout"]},
+    ]
+    pos = proxies.index(tokyo) + 1
+    proxies[pos:pos] = [{**copy.deepcopy(tokyo), "name": name, "dialer-proxy": dialer}
+                        for name, dialer in TOKYO_DIALERS.items()]
+    pos = groups.index(ai) + 1
+    groups[pos:pos] = additions
+    ai["proxies"].insert(0, TOKYO_RELAY)
+
+
+def add_private_choices(config, private_nodes, resolved, isp_node, us_node, tokyo_relay=None):
+    """Add private choices and optional Tokyo relay before validating dependencies."""
     if not private_nodes:
         return
     proxies = config.setdefault("proxies", [])
@@ -374,6 +435,8 @@ def add_private_choices(config, private_nodes, resolved, isp_node, us_node):
     else:
         ai_proxies = [resolved[0]["name"]]
     ai_group["proxies"] = list(dict.fromkeys(ai_proxies))
+    if tokyo_relay and tokyo_relay["enabled"]:
+        add_tokyo_relay(config, resolved, ai_group, tokyo_relay)
 
     # Check all static dependencies, including group references, before emitting files.
     graph = {p["name"]: [] for p in proxies + groups}
@@ -499,6 +562,8 @@ def validate_clean_ip_dns(dns_policy, policy_key, group_name, message):
 
 
 def validate_config(config, name):
+    if "tokyo-relay" in config:
+        raise ConfigError("tokyo-relay 应写在源配置顶层或 clients.<平台> 下，与 config 同级")
     if "desktop-policy" in config or "windows-policy" in config:
         raise ConfigError("desktop-policy 只能写在 clients.verge 下，与 config 同级")
     for key in ("dns", "sniffer", "proxy-providers", "rule-providers"):
@@ -732,7 +797,8 @@ def build_config(source, name, lightsail_nodes=None, isp_node=None, us_isp_node=
         if "AI纯净出口" not in group_proxies:
             insert_at = group_proxies.index("自动选择") + 1 if "自动选择" in group_proxies else 0
             group_proxies.insert(insert_at, "AI纯净出口")
-        add_private_choices(config, private_nodes, resolved, isp_node, us_node)
+        relay = client.get("tokyo-relay", source.get("tokyo-relay"))
+        add_private_choices(config, private_nodes, resolved, isp_node, us_node, relay)
     if name == "openclash":
         if client["process-rules"]:
             raise ConfigError("openclash: 网关配置必须关闭终端进程规则")
@@ -844,7 +910,7 @@ def extract_protocol_anchors(proxies, reserved_names, config):
     return shared, route_fields
 
 
-def dump_profile(config, isp_node, us_isp_node):
+def dump_profile(config, isp_node, us_isp_node, tokyo_copies=()):
     proxies = config.get("proxies") or []
     by_name = {node["name"]: node for node in proxies}
     # A legacy clone shares its original account even if it uses another entry region.
@@ -867,7 +933,10 @@ def dump_profile(config, isp_node, us_isp_node):
         isp_shared[key] = fields
         isp_route_fields.update(dict.fromkeys(routes, fields))
 
-    proto_shared, proto_route_fields = extract_protocol_anchors(proxies, set(isp_route_fields), config)
+    # Copies share the original anchor but must not make its UUID/server look protocol-wide.
+    proto_shared, proto_route_fields = extract_protocol_anchors(proxies, set(isp_route_fields).union(tokyo_copies), config)
+    if TOKYO_LIGHTSAIL in proto_route_fields:
+        proto_route_fields.update(dict.fromkeys(tokyo_copies, proto_route_fields[TOKYO_LIGHTSAIL]))
     shared = {**proto_shared, **isp_shared}
     route_fields = {**proto_route_fields, **isp_route_fields}
     if not shared:
@@ -940,9 +1009,13 @@ def generate(source, platforms, lightsail_nodes=None, isp_node=None, us_isp_node
         }[name]
         tun = config.get("tun")
         core_version = "1.19.33" if isinstance(tun, dict) and tun.get("dns-mode") else "1.19.28"
-        config_yaml = dump_profile(config, isp_node, us_isp_node)
+        copies = ()
+        if lightsail_nodes and any(
+                g["name"] == "AI纯净出口" and TOKYO_RELAY in g["proxies"] for g in config["proxy-groups"]):
+            copies = TOKYO_DIALERS.keys()
+        config_yaml = dump_profile(config, isp_node, us_isp_node, copies)
         if lightsail_nodes or isp_node is not None or us_isp_node is not None:
-            config_yaml = render_private_fallbacks(config, config_yaml, source_proxy_names)
+            config_yaml = render_private_fallbacks(config, config_yaml, source_proxy_names.union(copies))
         config_text = HEADER + description + f"# 需要 Mihomo v{core_version}+；机场仅供应节点。\n" + config_yaml
         outputs[CLIENT_FILES[name]] = config_text
         if name == "openclash":
