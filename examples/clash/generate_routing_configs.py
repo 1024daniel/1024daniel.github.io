@@ -126,6 +126,20 @@ def load_source(path):
     return parse_source(path.read_text(encoding="utf-8"))
 
 
+def apply_private_subscription(source, path):
+    """Override the subscription in memory only, including during Voice refresh."""
+    try:
+        url = path.read_text(encoding="utf-8-sig").strip()
+    except UnicodeError:
+        raise ConfigError("airport.url 需要 UTF-8 文本") from None
+    if not url or any(char.isspace() for char in url):
+        raise ConfigError("airport.url 需要单行 HTTP(S) 订阅地址")
+    airport = source["common"].get("proxy-providers", {}).get("airport")
+    if not isinstance(airport, dict) or airport.get("type") != "http":
+        raise ConfigError("私有订阅需要 common.proxy-providers.airport 为 HTTP provider")
+    airport["url"] = url
+
+
 def desktop_policy(source):
     """Return only the TUN and browser settings managed by the desktop policy."""
     verge = source["clients"]["verge"]
@@ -1042,16 +1056,19 @@ def generation_paths(directory, args):
     if args.public:
         if args.isp_node is not None or args.isp_us_node is not None:
             raise ConfigError("--public 不能与 --isp-node 或 --isp-us-node 同时使用")
-        return None, None, None, args.output_dir or directory
+        return None, None, None, None, args.output_dir or directory
 
     node_path, isp_path, output_dir = args.lightsail_node, args.isp_node, args.output_dir
     us_path = args.isp_us_node
+    subscription = None
     root = directory.parent.parent.parent
     if directory == root / "static/examples/clash" and (root / "hugo.toml").is_file():
         private = root / ".config/lightsail"
         # Preserve existing Lightsail/ISP defaults; do not add new private inputs
         # to a caller that already selects a custom source or primary node.
         use_us_default = args.source is None and node_path is None and isp_path is None
+        if use_us_default and us_path is None and (private / "airport.url").exists():
+            subscription = private / "airport.url"
         if node_path is None:
             node_path = private / "node.yaml"
             if not node_path.is_file():
@@ -1062,8 +1079,8 @@ def generation_paths(directory, args):
             us_path = private / "isp-us.yaml"
         output_dir = output_dir or private / "profiles"
     if any(path is not None for path in (node_path, isp_path, us_path)):
-        check_private_paths([node_path, isp_path, us_path], output_dir)
-    return node_path, isp_path, us_path, output_dir or directory
+        check_private_paths([node_path, isp_path, us_path, subscription], output_dir)
+    return node_path, isp_path, us_path, subscription, output_dir or directory
 
 
 def write_atomic(target, value, *, preserve_mode=False):
@@ -1148,13 +1165,13 @@ def main(argv=None):
             print(f"本机策略检查失败，{error}", file=sys.stderr)
             return 1
     try:
-        node_path, isp_path, us_path, output_dir = generation_paths(directory, args)
+        node_path, isp_path, us_path, subscription, output_dir = generation_paths(directory, args)
         args.source = args.source or directory / "routing.yaml"
         nodes = load_lightsail_nodes(node_path) if node_path is not None else None
         isp = load_isp_node(isp_path) if isp_path is not None else None
         us_isp = read_private_yaml(us_path) if us_path is not None else None
         inputs = {args.source.resolve()}
-        for private_path in (node_path, isp_path, us_path):
+        for private_path in (node_path, isp_path, us_path, subscription):
             if private_path is not None:
                 inputs.add(private_path.resolve())
         source_update = None
@@ -1167,6 +1184,8 @@ def main(argv=None):
                 source_update = updated
         else:
             source = load_source(args.source)
+        if subscription is not None:
+            apply_private_subscription(source, subscription)
         platforms = list(CLIENT_FILES) if args.platform == "all" else [args.platform]
         outputs = generate(source, platforms, nodes, isp, us_isp)
         # Reject all source/output collisions before touching any output file.

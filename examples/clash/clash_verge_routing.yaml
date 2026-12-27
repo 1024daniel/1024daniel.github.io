@@ -14,7 +14,7 @@ proxy-providers:
   airport:
     type: http
     proxy: DIRECT
-    url: https://dasho.pqjc.site/api/v1/pq/d761660cde1f95110837c20747717a81
+    url: https://example.invalid/clash-subscription
     path: ./providers/airport.yaml
     interval: 21600
     health-check:

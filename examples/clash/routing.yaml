@@ -5,7 +5,8 @@
 # 加 --public 生成公开配置到脚本目录；加 --platform verge 可只生成桌面端。
 # 加 --refresh-voice-ips 从 OpenAI 同步 ChatGPT Voice / Skydive 地址并生成配置；普通生成和 --check 使用本地快照。
 # 在 Mac、Windows 或 Linux 电脑上生成，再将产物导入对应客户端；目标设备无需运行生成器。
-# 编辑 common.proxy-providers.airport.url，填写自己的 Clash/Mihomo 节点订阅。
+# 仓库默认个人配置可用 .config/lightsail/airport.url（单行完整订阅地址）。
+# 公开示例使用占位地址。独立使用时，在私有副本中填写 common.proxy-providers.airport.url。
 # common 的映射递归合并；clients.<平台>.config 中的数组整体替换，不追加。
 # 使用单文档 YAML；共享字段放在 common，不使用别名（*alias）或合并键（<<）。
 # Verge 的 TUN DNS 配置需要 Mihomo v1.19.33+，CMFA 和 OpenClash 需要 v1.19.28+。生成器不会替客户端升级核心。
@@ -50,7 +51,7 @@ common:
       # 订阅下载/更新直接连接，避免首次启动无节点时被默认 REJECT 阻断。
       # 仅影响订阅请求，业务流量仍按下方规则分流。
       proxy: DIRECT
-      url: "https://dasho.pqjc.site/api/v1/pq/d761660cde1f95110837c20747717a81"
+      url: "https://example.invalid/clash-subscription"
       path: ./providers/airport.yaml
       interval: 21600
       health-check:
