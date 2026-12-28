@@ -35,10 +35,13 @@ SINGAPORE_ISP = "ISP-Singapore"
 OREGON_LIGHTSAIL = "Lightsail-Oregon"
 TOKYO_LIGHTSAIL = "Lightsail-Tokyo"
 TOKYO_RELAY = "东京固定出口-自动中转"
+TOKYO_REGULAR = f"{TOKYO_LIGHTSAIL}-经日本"
+TOKYO_AWS = f"{TOKYO_LIGHTSAIL}-经AWS日本"
 TOKYO_DIALERS = {
-    f"{TOKYO_LIGHTSAIL}-经日本": "东京前置-常规",
-    f"{TOKYO_LIGHTSAIL}-经AWS日本": "东京前置-AWS",
+    TOKYO_REGULAR: "东京前置-常规",
+    TOKYO_AWS: "东京前置-AWS",
 }
+TOKYO_FALLBACK_ORDER = (TOKYO_AWS, TOKYO_REGULAR, TOKYO_LIGHTSAIL)
 US_ISP = "ISP-Oregon"
 ISP_FIELDS = ("type", "server", "port", "username", "password")
 IPV6_GUARD = "AND,((IP-CIDR6,::/0,no-resolve),(RULE-SET,ai-clean-domains)),REJECT"
@@ -381,14 +384,14 @@ def add_tokyo_relay(config, resolved, ai, policy):
         raise ConfigError("东京自动中转需要日本节点自动选择的日本筛选规则和 airport 的 HTTP 204 健康检查")
 
     # Only provider nodes are eligible as dialers. Probe the entire chains separately.
-    regular, aws = TOKYO_DIALERS.values()
+    regular, aws = TOKYO_DIALERS[TOKYO_REGULAR], TOKYO_DIALERS[TOKYO_AWS]
     probe = {"url": hc["url"], "expected-status": 204, "lazy": False, "empty-fallback": "REJECT"}
     front = {"type": "url-test", **probe, "interval": hc["interval"], "timeout": hc["timeout"],
              "tolerance": policy["tolerance"], "exclude-type": "Direct|Compatible|Pass|PassRule|Reject|RejectDrop"}
     additions = [
         {"name": regular, **front, "use": ["airport"], "filter": pattern, "exclude-filter": "(?i)AWS"},
         {"name": aws, **front, "use": ["airport"], "filter": "(?i)^(?=.*AWS).*" + pattern.removeprefix("(?i)")},
-        {"name": TOKYO_RELAY, "type": "fallback", **probe, "proxies": [*TOKYO_DIALERS, TOKYO_LIGHTSAIL],
+        {"name": TOKYO_RELAY, "type": "fallback", **probe, "proxies": list(TOKYO_FALLBACK_ORDER),
          "interval": policy["fallback-interval"], "timeout": policy["fallback-timeout"]},
     ]
     pos = proxies.index(tokyo) + 1

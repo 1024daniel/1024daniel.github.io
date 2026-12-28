@@ -1109,11 +1109,7 @@ rule-providers:
   direct-ips:
     type: inline
     behavior: ipcidr
-    payload:
-    - 56.10.136.252/32
-    - 2406:da18:eeb:9a00:6c3a:5258:28e6:c855/128
-    - 44.247.94.157/32
-    - 2600:1f14:2433:a400:47e5:79a0:a797:7b6/128
+    payload: []
   direct-processes:
     type: inline
     behavior: classical
