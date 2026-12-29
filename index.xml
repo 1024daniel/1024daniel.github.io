@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?><feed xmlns="http://www.w3.org/2005/Atom" xml:lang="en-us"><generator uri="https://gohugo.io/" version="0.161.1">Hugo</generator><title type="html">徐徐微风</title><link href="https://1024daniel.github.io/" rel="alternate" type="text/html" title="html"/><link href="https://1024daniel.github.io/index.xml" rel="alternate" type="application/rss+xml" title="rss"/><link href="https://1024daniel.github.io/index.json" rel="alternate" type="application/json" title="json"/><updated>2026-12-28T19:09:07+00:00</updated><author><name>Daniel Diana</name></author><id>https://1024daniel.github.io/</id><entry><title type="html">DeepSeek-V4 注意力输出投影解析：wo_a 分组低秩投影与并行实现</title><link href="https://1024daniel.github.io/posts/ai/deepseek/deepseek-v4-wo-a-grouped-projection/" rel="alternate" type="text/html"/><id>https://1024daniel.github.io/posts/ai/deepseek/deepseek-v4-wo-a-grouped-projection/</id><author><name>Daniel Diana</name></author><published>2026-12-05T00:00:00+00:00</published><updated>2026-12-05T00:00:00+00:00</updated><content type="html"><![CDATA[<blockquote>结合 DeepSeek-V4-Flash 超参、前向执行流、块对角矩阵数学原理与 TP=4 多卡切分，系统拆解注意力输出投影 wo_a / wo_b 的分组低秩设计与工程实现。</blockquote><p>DeepSeek-V4-Flash 的 64 个注意力头各输出一个 512 维向量。对每个 token，输出投影要把这 <strong>32768 维</strong>特征融合成一个 <strong>4096 维</strong>向量，供残差流更新使用。</p>
+<?xml version="1.0" encoding="utf-8"?><feed xmlns="http://www.w3.org/2005/Atom" xml:lang="en-us"><generator uri="https://gohugo.io/" version="0.161.1">Hugo</generator><title type="html">徐徐微风</title><link href="https://1024daniel.github.io/" rel="alternate" type="text/html" title="html"/><link href="https://1024daniel.github.io/index.xml" rel="alternate" type="application/rss+xml" title="rss"/><link href="https://1024daniel.github.io/index.json" rel="alternate" type="application/json" title="json"/><updated>2026-12-29T02:26:54+00:00</updated><author><name>Daniel Diana</name></author><id>https://1024daniel.github.io/</id><entry><title type="html">DeepSeek-V4 注意力输出投影解析：wo_a 分组低秩投影与并行实现</title><link href="https://1024daniel.github.io/posts/ai/deepseek/deepseek-v4-wo-a-grouped-projection/" rel="alternate" type="text/html"/><id>https://1024daniel.github.io/posts/ai/deepseek/deepseek-v4-wo-a-grouped-projection/</id><author><name>Daniel Diana</name></author><published>2026-12-05T00:00:00+00:00</published><updated>2026-12-05T00:00:00+00:00</updated><content type="html"><![CDATA[<blockquote>结合 DeepSeek-V4-Flash 超参、前向执行流、块对角矩阵数学原理与 TP=4 多卡切分，系统拆解注意力输出投影 wo_a / wo_b 的分组低秩设计与工程实现。</blockquote><p>DeepSeek-V4-Flash 的 64 个注意力头各输出一个 512 维向量。对每个 token，输出投影要把这 <strong>32768 维</strong>特征融合成一个 <strong>4096 维</strong>向量，供残差流更新使用。</p>
 <p>这一步分两段完成。<strong><code>wo_a</code></strong> 把注意力头分成 8 组，各组独立降维，拼接后得到 8192 维。<strong><code>wo_b</code></strong> 再融合各组信息，输出 4096 维。整条路径是 <strong><code>32768 → 8192 → 4096</code></strong>，参数量只有单个稠密输出投影的一半。</p>
 <hr>
 <h2 id="一为什么要把输出投影拆成两步并分组">一、为什么要把输出投影拆成两步并分组？</h2>
@@ -1460,7 +1460,7 @@ slot=b\times B+(p\bmod B)
 ]]></content></entry><entry><title type="html"></title><link href="https://1024daniel.github.io/posts/ai/houmo/kvspec-deep-dive-20261018/houmo-evidence/" rel="alternate" type="text/html"/><id>https://1024daniel.github.io/posts/ai/houmo/kvspec-deep-dive-20261018/houmo-evidence/</id><author><name>Daniel Diana</name></author><published>0001-01-01T00:00:00+00:00</published><updated>0001-01-01T00:00:00+00:00</updated><content type="html"><![CDATA[<h1 id="houmo-插件-kv-素材核验2026-10-18">Houmo 插件 KV 素材核验（2026-10-18）</h1>
 <p>本文件是写作素材，不是最终文章。只读检查源码，没有执行模型、查询硬件内存或验证多请求输出。下文 <code>plugin/</code> 代表 <code>/home/daniel/code/houmo/vllm-postmo/vllm_houmo/</code>，<code>vllm/</code> 代表 <code>/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/</code>。</p>
 <h2 id="1-与旧文章的基线关系">1. 与旧文章的基线关系</h2>
-<p>已审读 <code>/home/daniel/code/base/content/posts/ai/houmo/06-kv-cache-memory.md</code>，以及 04、05、08 的相关章节。</p>
+<p>已审读 <code>/home/daniel/code/base/content/posts/ai/projects/houmo/06-kv-cache-memory.md</code>，以及 04、05、08 的相关章节。</p>
 <ul>
 <li>旧文日期为 2026-09-22，插件 commit 为 <code>de45f66ac99118c395d3266bbf10a46dde4372fd</code>。</li>
 <li>当前 <code>git -C vllm-postmo rev-parse HEAD</code> 仍返回同一 commit。</li>
@@ -1756,12 +1756,12 @@ slot=b\times B+(p\bmod B)
 <li><code>model_runner.py:713–720</code>尝试按HMM修正调度容量，但<code>:716</code>直接标明改写时机未测；<code>max_num_reqs</code>还在改写前取值。文章应指向启动参数、HMM容量、InputBatch容量的协调，不宣称自动一致。</li>
 </ul>
 ]]></content></entry><entry><title type="html"></title><link href="https://1024daniel.github.io/posts/ai/houmo/kvspec-deep-dive-20261018/readme/" rel="alternate" type="text/html"/><id>https://1024daniel.github.io/posts/ai/houmo/kvspec-deep-dive-20261018/readme/</id><author><name>Daniel Diana</name></author><published>0001-01-01T00:00:00+00:00</published><updated>0001-01-01T00:00:00+00:00</updated><content type="html"><![CDATA[<h1 id="houmo-kvspec-深入分析">Houmo KVSpec 深入分析</h1>
-<p>主文：<a class="code-preview-link" href="09-kvspec-houmo-vllm-ascend.md" data-code-preview="/code-previews/470c2b1d09206bb27774110ab912a8120e21859e7b0118712a6167fec94e7c1e.json" data-code-filename="09-kvspec-houmo-vllm-ascend.md">09-kvspec-houmo-vllm-ascend.md</a>。</p>
-<p>2026-10-19：精炼版主文为 <a class="code-preview-link" href="../10-kv-cache-spec-houmo-vllm-ascend.md" data-code-preview="/code-previews/3612a5524c2a1a6f4885f2045f6b743e3028daa5e3accd5f0af8906cb4f8c672.json" data-code-filename="10-kv-cache-spec-houmo-vllm-ascend.md">../10-kv-cache-spec-houmo-vllm-ascend.md</a>，09 改作证据附录，并修正了零刻指南与 vLLM-Ascend runner 的链接锚点。</p>
-<p>按工作区规则，全部产物保存在本目录；未改动源码或 <code>../base/content/posts/ai/houmo/</code> 的旧文。主文沿用旧文序号，保留 draft 状态，适合作为后续整理入站的独立文章。</p>
+<p>主文：09-kvspec-houmo-vllm-ascend.md。</p>
+<p>2026-10-19：精炼版主文为 ../10-kv-cache-spec-houmo-vllm-ascend.md，09 改作证据附录，并修正了零刻指南与 vLLM-Ascend runner 的链接锚点。</p>
+<p>按工作区规则，全部产物保存在本目录；未改动源码或 <code>../base/content/posts/ai/projects/houmo/</code> 的旧文。主文沿用旧文序号，保留 draft 状态，适合作为后续整理入站的独立文章。</p>
 <p>文章含 12 个编号章节、22 幅图解（16 个内嵌 Mermaid 图、5 个文本图、1 个 SVG/PNG 图）、35 段 Python 原码/简化摘录/教学伪代码及调试示例。涵盖 Merak 配置、导出生命周期、TCIM 设备对象共享、请求槽位、prefix、混合状态，以及 GPU/Ascend 的 spec、分配、块表和设备访问。</p>
-<p>2026-10-18 补充：<a class="code-preview-link" href="09-kvspec-houmo-vllm-ascend.md#decode-input-list" data-code-preview="/code-previews/470c2b1d09206bb27774110ab912a8120e21859e7b0118712a6167fec94e7c1e.json" data-code-filename="09-kvspec-houmo-vllm-ascend.md">第 5.3 节</a> 展开两个 <code>2</code> 与槽位长度的意义，新增输入列表的导出、命名、多 batch 编译、HMM 加载、Python/C++ 元信息存储和调试枚举链路。保留 TCIM builder 内部重排不可见的证据边界，并区分输入编号连续与设备内存连续。</p>
-<p>同日图例补充：<a class="code-preview-link" href="09-kvspec-houmo-vllm-ascend.md#input-contract-figure" data-code-preview="/code-previews/470c2b1d09206bb27774110ab912a8120e21859e7b0118712a6167fec94e7c1e.json" data-code-filename="09-kvspec-houmo-vllm-ascend.md">图 8 左右对照</a> 左侧展示语义名称、兼容转换和导出接口；右侧展示 <code>get_input_name/get_input_info/get_dev_input</code>、KV 设备绑定、长度写入及执行。主文嵌入 PNG，不依赖 Mermaid 渲染；另提供可缩放 SVG 和 Mermaid 逻辑源。已补充名称兼容层的设计解释与 API 约定对照表。</p>
+<p>2026-10-18 补充：第 5.3 节 展开两个 <code>2</code> 与槽位长度的意义，新增输入列表的导出、命名、多 batch 编译、HMM 加载、Python/C++ 元信息存储和调试枚举链路。保留 TCIM builder 内部重排不可见的证据边界，并区分输入编号连续与设备内存连续。</p>
+<p>同日图例补充：图 8 左右对照 左侧展示语义名称、兼容转换和导出接口；右侧展示 <code>get_input_name/get_input_info/get_dev_input</code>、KV 设备绑定、长度写入及执行。主文嵌入 PNG，不依赖 Mermaid 渲染；另提供可缩放 SVG 和 Mermaid 逻辑源。已补充名称兼容层的设计解释与 API 约定对照表。</p>
 <p>资料基线：</p>
 <ul>
 <li>本地 Houmo 插件：<code>de45f66ac99118c395d3266bbf10a46dde4372fd</code>。</li>
@@ -1780,48 +1780,48 @@ slot=b\times B+(p\bmod B)
   </thead>
   <tbody>
       <tr>
-          <td><a class="article-reference" href="houmo-evidence.md" data-article-title="" data-article-description="本文件是写作素材，不是最终文章。只读检查源码，没有执行模型、查询硬件内存或验证多请求输出。下文 plugin/ 代表 /home/daniel/code/houmo/vllm-postmo/vllm_houmo/，vllm/ 代表 …" data-article-meta="站内文章">
+          <td><a class="article-reference" href="/posts/ai/houmo/kvspec-deep-dive-20261018/houmo-evidence/" data-article-title="" data-article-description="本文件是写作素材，不是最终文章。只读检查源码，没有执行模型、查询硬件内存或验证多请求输出。下文 plugin/ 代表 /home/daniel/code/houmo/vllm-postmo/vllm_houmo/，vllm/ 代表 …" data-article-meta="站内文章">
   <span>houmo-evidence.md</span>
 </a>
 </td>
           <td>插件关键源码、槽位与旧文差异核验</td>
       </tr>
       <tr>
-          <td><a class="article-reference" href="gpu-evidence.md" data-article-title="" data-article-description="核查日期：2026-10-18。分析对象是本地 /home/daniel/code/houmo/houmo-vllm-18f6bf5/ 中的 V1 GPU 路径。本文件只整理已读取源码的行为，没有在 GPU 上运行推理、profile 或性能测试；数值例与寻址例均为公式演算。 结 …" data-article-meta="站内文章">
+          <td><a class="article-reference" href="/posts/ai/houmo/kvspec-deep-dive-20261018/gpu-evidence/" data-article-title="" data-article-description="核查日期：2026-10-18。分析对象是本地 /home/daniel/code/houmo/houmo-vllm-18f6bf5/ 中的 V1 GPU 路径。本文件只整理已读取源码的行为，没有在 GPU 上运行推理、profile 或性能测试；数值例与寻址例均为公式演算。 结 …" data-article-meta="站内文章">
   <span>gpu-evidence.md</span>
 </a>
 </td>
           <td>GPU 源码摘录、公式与布局素材</td>
       </tr>
       <tr>
-          <td><a class="article-reference" href="ascend-evidence.md" data-article-title="" data-article-description="核实版本：v0.21.0rc1，提交 80610e4438dba05011b05f89fc45d91e96992671。以下限定该版本及所指 backend，不代表全部 Ascend 硬件、模型或最新 main。 代码类型：第 1、2、3、6 段为短原码；第 4、5、7 段为独立 …" data-article-meta="站内文章">
+          <td><a class="article-reference" href="/posts/ai/houmo/kvspec-deep-dive-20261018/ascend-evidence/" data-article-title="" data-article-description="核实版本：v0.21.0rc1，提交 80610e4438dba05011b05f89fc45d91e96992671。以下限定该版本及所指 backend，不代表全部 Ascend 硬件、模型或最新 main。 代码类型：第 1、2、3、6 段为短原码；第 4、5、7 段为独立 …" data-article-meta="站内文章">
   <span>ascend-evidence.md</span>
 </a>
 </td>
           <td>固定版本 NPU 代码与公开来源</td>
       </tr>
       <tr>
-          <td><a class="code-preview-link" href="results/validation.json" data-code-preview="/code-previews/d0e15294795d3d56ac1c722cf9cbd571451fccbf9e368c3762a4108df6782178.json" data-code-filename="validation.json">results/validation.json</a></td>
+          <td><a href="/posts/ai/projects/houmo/kvspec-deep-dive-20261018/results/validation.json">results/validation.json</a></td>
           <td>文档结构、源码摘录、公式、Git 状态验证结果</td>
       </tr>
       <tr>
-          <td><a class="code-preview-link" href="results/source-fingerprints.json" data-code-preview="/code-previews/311e1ec3b439572bc0f718df081289ce4012ae07f3b7502a3c9fda0a8138048e.json" data-code-filename="source-fingerprints.json">results/source-fingerprints.json</a></td>
+          <td><a href="/posts/ai/projects/houmo/kvspec-deep-dive-20261018/results/source-fingerprints.json">results/source-fingerprints.json</a></td>
           <td>主文引用的 33 个本地源文件 SHA-256</td>
       </tr>
       <tr>
-          <td><a href="assets/input-name-contract.svg">assets/input-name-contract.svg</a></td>
+          <td><a href="/posts/ai/projects/houmo/kvspec-deep-dive-20261018/assets/input-name-contract.svg">assets/input-name-contract.svg</a></td>
           <td>输入命名与运行时读写的左右对照图，可缩放</td>
       </tr>
       <tr>
-          <td><a href="assets/input-name-contract.png">assets/input-name-contract.png</a></td>
+          <td><a href="/posts/ai/projects/houmo/kvspec-deep-dive-20261018/assets/input-name-contract.png">assets/input-name-contract.png</a></td>
           <td>同图 PNG，供 Markdown 直接显示</td>
       </tr>
       <tr>
-          <td><a class="code-preview-link" href="assets/input-name-contract.mmd" data-code-preview="/code-previews/30ec8be9f6d9d1ed2ef9a9882ed8d6d7d4ffd9aebde422a2fd3edb1cbd5c1165.json" data-code-filename="input-name-contract.mmd">assets/input-name-contract.mmd</a></td>
+          <td><a href="/posts/ai/projects/houmo/kvspec-deep-dive-20261018/assets/input-name-contract.mmd">assets/input-name-contract.mmd</a></td>
           <td>同一逻辑的可编辑 Mermaid 源，布局由阅读器决定</td>
       </tr>
       <tr>
-          <td><a class="code-preview-link" href="scripts/draw_input_contract.py" data-code-preview="/code-previews/d12a1b3d4d4993c6c6241a5644391278fa4ef44355a28a6350808d61ab4c0587.json" data-code-filename="draw_input_contract.py">scripts/draw_input_contract.py</a></td>
+          <td><a href="/posts/ai/projects/houmo/kvspec-deep-dive-20261018/scripts/draw_input_contract.py">scripts/draw_input_contract.py</a></td>
           <td>无第三方 Python 依赖的 SVG 生成脚本</td>
       </tr>
   </tbody>
