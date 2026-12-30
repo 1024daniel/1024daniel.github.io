@@ -1,0 +1,244 @@
+<?xml version="1.0" encoding="utf-8"?><feed xmlns="http://www.w3.org/2005/Atom" xml:lang="en-us"><generator uri="https://gohugo.io/" version="0.161.1">Hugo</generator><title type="html">徐徐微风</title><link href="https://1024daniel.github.io/tags/wsl/" rel="alternate" type="text/html" title="html"/><link href="https://1024daniel.github.io/tags/wsl/index.xml" rel="alternate" type="application/rss+xml" title="rss"/><updated>2026-12-30T12:09:35+00:00</updated><author><name>Daniel Diana</name></author><id>https://1024daniel.github.io/tags/wsl/</id><entry><title type="html">多宽带环境下，如何固定移动线路访问东京 Lightsail</title><link href="https://1024daniel.github.io/posts/systems/networking/clash/lightsail_tokyo_mobile/" rel="alternate" type="text/html"/><id>https://1024daniel.github.io/posts/systems/networking/clash/lightsail_tokyo_mobile/</id><author><name>Daniel Diana</name></author><published>2026-12-30T14:56:00+08:00</published><updated>2026-12-30T14:56:00+08:00</updated><content type="html"><![CDATA[<blockquote>在 WSL 用两条移动 SSH 连接分担流量，为 Clash Verge 提供固定入口。两路错开健康检查，短时卡顿或需要错峰时预建第三条通道。</blockquote><p>家里有多条宽带时，即使一直选同一个东京节点，新连接也可能分别从电信、联通和移动发出。这里让 WSL 保持两条经过东京服务器确认的移动 SSH 连接。<strong>一条断开时，另一条可以继续接收新连接。</strong> 两条通道共用 <code>127.0.0.1:17893</code>，已有的 Clash Verge 移动试用项可以沿用。</p>
+<h2 id="固定的是哪一段">固定的是哪一段</h2>
+<p><a href="/posts/systems/networking/clash/lightsail_carrier_benchmarks/">电信与移动的三地对照测试</a>中，移动直连东京下载播放器脚本的平均速率达到 17.45 Mbps。日常使用时，我希望新请求也能留在这条宽带上。试用工具让多条业务连接复用已经选好宽带的 SSH 会话。多了一层 SSH 封装，实际速率需要另外测量。</p>
+
+<div class="diagram-preview" data-diagram-preview>
+  <pre class="mermaid">flowchart TD
+    A[&#34;Clash Verge 或直接使用代理的应用&#34;] --&gt; B[&#34;WSL 连接池 · 127.0.0.1:17893&lt;br/&gt;为每条新 TCP 连接选一路&#34;]
+    B --&gt; C[&#34;Mihomo A&#34;]
+    B --&gt; D[&#34;Mihomo B&#34;]
+    B -.-&gt;|需要补位或错峰时| I[&#34;Mihomo C&#34;]
+    C --&gt;|VLESS| E[&#34;移动 SSH 通道 A&#34;]
+    D --&gt;|VLESS| F[&#34;移动 SSH 通道 B&#34;]
+    I -.-&gt;|VLESS| J[&#34;候选移动 SSH 通道 C&#34;]
+    E --&gt; G[&#34;东京实例公网地址 TCP 443&#34;]
+    F --&gt; G
+    J -.-&gt; G
+    G --&gt; H[&#34;sing-box 从东京访问目标网站&#34;]
+  </pre>
+  <button class="diagram-preview__open" type="button" aria-haspopup="dialog" aria-label="查看完整流程图" disabled>⛶ 查看完整图</button>
+</div>
+<p>东京服务器看到的 SSH 来源用来判断家宽，网站看到的东京 IP 用来确认最终出口。各条 SSH 会话须命中同一个已核实的移动公网 IPv4，源端口不同。脚本还会通过各自的 Mihomo 单独验证东京出口。移动公网地址变化后要重新确认，不能仅凭网卡名判断运营商。</p>
+<h2 id="为什么保留两条通道">为什么保留两条通道</h2>
+<p>单通道试用期间，接近 4 小时的日志中记录了 6 次中断。从发现中断到重新就绪，最长一次用了 274 秒。双通道可以让健康的一路在这段等待时间里继续工作。</p>
+<p>连接池优先选择活跃 TCP 连接较少的一路。数量相同时，优先选择更久未分配新连接的一路。比如浏览器复用同一条 HTTP/2 连接发出多个请求，这些请求会一直走同一条通道。另一条新建 TCP 连接可以走另一路。</p>
+<p>在一次独立测试中，我主动结束了 A 路的 SSH 进程。另一路上已建立的 HTTPS 连接仍能复用，从断开 A 到通过另一路完成新的 HTTPS 出口检查约用了 0.58 秒。A 路约 23.5 秒后重新加入。这个结果只覆盖进程明确退出的场景，连接卡住时还要等探测识别故障。</p>
+<p><strong>断线时，已发送的请求不会自动转移或重放。</strong> 受影响的应用需要重连。两条通道共用同一条移动宽带和同一台 VPS，家宽或实例整体故障仍会影响两路。</p>
+<h2 id="如何减少两路同时中断">如何减少两路同时中断</h2>
+<p>在最初的双通道日志里，A 和 B 只相隔 1 秒建立，前 23 轮健康检查的时间差都在 1 秒以内。15:56:48，A 报告远端关闭。8 秒后 B 等待 SSH 来源应答超时。直到 15:57:11 才有一路恢复，期间有 15 秒没有可用通道。历史连接的存活时间差异很大，无法据此推断固定寿命。</p>
+<p>新版保留两路并行启动，让先通过验证的一路尽快接收流量。运行中采用两种错峰方式。</p>
+<ol>
+<li><strong>错开例行检查。</strong> 每条工作通道约每 30 秒检查一次，两路的计划时间相隔 15 秒。替补继承空出来的检查时间，避免重连后又同时探测。</li>
+<li><strong>先建好替补，再换掉一路。</strong> 当两路建立时间相差不足 60 秒，从较新会话建立时起随机等 60～120 秒，尝试预建第三路。验证成功后，让较新的旧通道停止接收新连接，等已经分配的连接用完再退出。每对通道只尝试一轮。全断恢复时无须等待错峰。</li>
+</ol>
+<p>在隔离测试里，我让 B 路的一次真实 SSH 应答在客户端延迟 7.5 秒交付。第 6 秒脚本暂停向 B 分配新连接，启动 C 路补位。B 通过复核后，原有 HTTPS 连接仍可继续使用，多余拨号随即取消。随后进行错峰替换，C 第一次出口检查失败，A、B 都保留到 C 验证成功。最终 B、C 的建立时间相差 125 秒，其中包含拨号耗时。</p>
+<h2 id="准备试用环境">准备试用环境</h2>
+<p>从<a href="#archive">配套资料</a>下载 <code>tokyo-mobile-trial.zip</code>，在 WSL 中解压到项目根目录。以下命令均在根目录执行，此时应能看到 <code>tokyo-mobile-trial/</code> 子目录。需要 Python 3.9 或更高版本、PyYAML、OpenSSH 和 Mihomo。脚本默认使用 <code>eth3</code>，可以用 <code>ip -4 route show default</code> 核对网卡。</p>
+<table>
+  <thead>
+      <tr>
+          <th>文件</th>
+          <th>如何准备</th>
+      </tr>
+  </thead>
+  <tbody>
+      <tr>
+          <td><code>.config/lightsail/node.yaml</code></td>
+          <td>现有节点列表中应有已配对的 <code>Lightsail-Tokyo</code>，使用 TCP 443、VLESS + REALITY + Vision，保持直连</td>
+      </tr>
+      <tr>
+          <td><code>LightsailDefaultKey-ap-northeast-1.pem</code></td>
+          <td>对应该实例的 SSH 身份，只给文件所有者读权限。脚本用 <code>ubuntu</code> 登录 TCP 22，需要允许本地端口转发</td>
+      </tr>
+      <tr>
+          <td><code>tokyo-mobile-trial/.config/tokyo.known_hosts</code></td>
+          <td>放入已核实的东京 SSH 主机公钥记录，第一列为节点的公网 IPv4。换址时先核对主机指纹</td>
+      </tr>
+      <tr>
+          <td><code>tokyo-mobile-trial/.config/mobile-ip</code></td>
+          <td>一行已确认的移动公网 IPv4。也可在命令中用 <code>--source</code> 传入该地址</td>
+      </tr>
+  </tbody>
+</table>
+<p>前两项放在项目根目录。程序从脚本位置向上查找节点列表，找不到时使用当前工作目录。压缩包只含说明、程序、离线测试和扩展，以上四项均需使用自己的配置。</p>
+<h2 id="先检查再保持连接">先检查，再保持连接</h2>
+<p>在 WSL 运行一次检查。省略 <code>check</code> 时行为相同，测完会退出。</p>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none;"><code class="language-bash" data-lang="bash"><span style="display:flex;"><span>python3 -B tokyo-mobile-trial/tokyo_mobile.py check
+</span></span></code></pre></div><p>检查使用临时端口，要求两条通道都通过验证。程序测试 6 条串行和 3 条并发连接，记录首次与复用请求的耗时，最后逐路核对东京出口、SSH 来源和分配数量。如果一轮没选中移动，可追加 <code>--tries 24</code> 重试。若始终未命中，先核实公网地址和网关是否允许从移动线路拨出。</p>
+<p>从旧版升级时，保留本机配置，先在旧终端按 Ctrl+C 释放端口，再启动新版。保持终端打开。</p>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none;"><code class="language-bash" data-lang="bash"><span style="display:flex;"><span>python3 -B tokyo-mobile-trial/tokyo_mobile.py run
+</span></span></code></pre></div><p>看到 <code>可用通道 1/2</code> 即可使用，另一路会继续在后台筛选。<code>2/2</code> 表示两条都已验证。需要单通道对照时，启动命令追加 <code>--pool-size 1</code>。在 Windows PowerShell 新建请求来核对出口。</p>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none;"><code class="language-powershell" data-lang="powershell"><span style="display:flex;"><span>curl.exe --proxy http<span style="color:#960050;background-color:#1e0010">:</span>//<span style="color:#ae81ff">127.0</span>.0.<span style="color:#ae81ff">1</span><span style="color:#960050;background-color:#1e0010">:</span><span style="color:#ae81ff">17893</span> https<span style="color:#960050;background-color:#1e0010">:</span>//www.cloudflare.com/cdn-cgi/trace
+</span></span></code></pre></div><p>返回的 <code>ip</code> 应与东京节点地址一致，<code>loc</code> 应为 <code>JP</code>。如果 WSL 内可用而 Windows 连接失败，先确认 Windows 能访问 WSL 的本机回环端口。</p>
+<h2 id="verge">在 Clash Verge 手选试用项</h2>
+<p>已安装移动试用项且沿用默认端口时，<strong>无需更改或重新导入 Verge 扩展</strong>。确认仍选中该项，并新建业务连接即可。首次接入按下面的步骤操作。</p>
+<ol>
+<li>保留当前订阅和原有脚本，在独立的本地配置副本里启用 <code>verge_trial.js</code>。配置需要已有 <code>Lightsail-Tokyo</code> 和手选组 <code>AI纯净出口</code>。</li>
+<li>重新激活配置，在「AI纯净出口」手选「Lightsail-Tokyo-移动试用」。扩展只追加候选，保留原有顺序。这个本地 HTTP 入口只承载 TCP。若用 <code>--port</code> 改了监听端口，请同步修改扩展中的端口检查和节点定义。</li>
+<li>新建一条命中该组的业务连接，在连接面板核对实际路径。前面的 <code>curl.exe</code> 只测试本地入口，无法证明应用已命中 Verge 的分流规则。</li>
+</ol>
+<p>停用时先切回原选择，例如「东京固定出口-自动中转」，再在 WSL 按 Ctrl+C。移除扩展并重载配置即可去掉试用项。</p>
+<h2 id="断线后如何恢复">断线后如何恢复</h2>
+<p>日志中的 <code>[A]</code>、<code>[B]</code>、<code>[C]</code> 标识各路 SSH 会话。最多同时保留三路，其中最多两路接收新连接。替补通过验证后可以长期参与分配。通过下面的日志可以看到各路的活跃连接数、累计分配数和重试原因。</p>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none;"><code class="language-bash" data-lang="bash"><span style="display:flex;"><span>tail -f <span style="color:#e6db74">&#34;</span><span style="color:#e6db74">${</span>XDG_STATE_HOME<span style="color:#66d9ef">:-</span>$HOME/.local/state<span style="color:#e6db74">}</span><span style="color:#e6db74">/tokyo-mobile/run.log&#34;</span>
+</span></span></code></pre></div><ul>
+<li>SSH 来源应答超过 6 秒时，暂停向该路分配新连接，保留原会话等待同一份应答，总共最多等 18 秒。HTTPS 探测失败时，每隔 5 秒复查，连续 3 次失败才释放该路。出现异常时会同时尝试补位。</li>
+<li>每路每轮默认拨号 12 次以内，可用 <code>--tries</code> 调整。有一路可用时，连续失败会逐步延长等待，并加入随机波动，最长 5 分钟。</li>
+<li>两路都不可用时，入口暂时拒绝新连接，提前唤醒等待重试的任务。任意一路重新通过验证后恢复服务，并记录连续无可用通道的时长。程序不会自动借用其他运营商。</li>
+<li>若主机指纹不符、登录被拒绝、实际出口错误或本地端口冲突，程序会停止。核对对应设置后再启动。</li>
+</ul>
+<h2 id="archive">配套资料</h2>
+<p>展开日期下的 <code>tokyo-mobile-trial/</code> 可以阅读说明和预览源码。使用 ZIP 时，保留文件之间的相对位置。</p>
+<link rel="stylesheet" href="/css/lightsail-archive.min.bc0862531550e5542de81789e46a0ceeff4e9de195d8c7efd52359ee922006fd.css" integrity="sha256-vAhiUxVQ5VQt6BeJ5GoM7v9OneGV2Mfv1SNZ7pIgBv0=">
+<div class="ls-archive"><details class="ls-batch" open>
+      <summary><time datetime="2026-12-30">2026-12-30</time><span>9 个文件</span></summary><div class="ls-file">
+  <span class="ls-type">CSV</span>
+  <span class="ls-name">lightsail-telecom-mobile-20261230.csv</span>
+  <div class="ls-actions">
+      <a href="/benchmarks/lightsail/2026-12-30/lightsail-telecom-mobile-20261230.csv" download="lightsail-telecom-mobile-20261230.csv" aria-label="下载 lightsail-telecom-mobile-20261230.csv">下载</a>
+  </div>
+    <details class="ls-csv">
+      <summary>预览表格 · 72 条记录</summary>
+      <div class="ls-grid" role="region" aria-label="lightsail-telecom-mobile-20261230.csv" tabindex="0">
+        <table>
+          <thead><tr><th scope="col">采样开始时间（UTC&#43;8）</th><th scope="col">运营商</th><th scope="col">服务</th><th scope="col">节点</th><th scope="col">轮次</th><th scope="col">结果</th><th scope="col">TCP 建连 ms</th><th scope="col">YouTube 首字节 ms</th><th scope="col">Codex 收到首 16 KiB ms</th><th scope="col">总耗时 ms</th><th scope="col">下载计数口径</th><th scope="col">接收字节</th><th scope="col">单次吞吐 Mbps</th><th scope="col">HTTP 状态</th><th scope="col">Codex 目录模型数</th><th scope="col">测试对象</th></tr></thead>
+          <tbody>
+            <tr><td>2026-12-30T11:26:17&#43;08:00</td><td>中国电信 AS4134</td><td>YouTube</td><td>日本东京</td><td>1</td><td>完成</td><td>201.27</td><td>1185.06</td><td></td><td>3720.81</td><td>HTTP/2 响应正文</td><td>2000000</td><td>4.3001</td><td>206</td><td></td><td>播放器脚本 e03ac44d，字节 0–1999999</td></tr>
+            <tr><td>2026-12-30T11:26:24&#43;08:00</td><td>中国电信 AS4134</td><td>YouTube</td><td>韩国首尔</td><td>1</td><td>完成</td><td>222.33</td><td>1154.07</td><td></td><td>2910.32</td><td>HTTP/2 响应正文</td><td>2000000</td><td>5.4977</td><td>206</td><td></td><td>播放器脚本 e03ac44d，字节 0–1999999</td></tr>
+            <tr><td>2026-12-30T11:26:27&#43;08:00</td><td>中国电信 AS4134</td><td>YouTube</td><td>美国俄勒冈</td><td>1</td><td>完成</td><td>201.41</td><td>1260.95</td><td></td><td>3949.69</td><td>HTTP/2 响应正文</td><td>2000000</td><td>4.051</td><td>206</td><td></td><td>播放器脚本 e03ac44d，字节 0–1999999</td></tr>
+            <tr><td>2026-12-30T11:26:32&#43;08:00</td><td>中国电信 AS4134</td><td>YouTube</td><td>韩国首尔</td><td>2</td><td>完成</td><td>204.52</td><td>1010.1</td><td></td><td>3903.2</td><td>HTTP/2 响应正文</td><td>2000000</td><td>4.0992</td><td>206</td><td></td><td>播放器脚本 e03ac44d，字节 0–1999999</td></tr>
+            <tr><td>2026-12-30T11:26:36&#43;08:00</td><td>中国电信 AS4134</td><td>YouTube</td><td>美国俄勒冈</td><td>2</td><td>完成</td><td>200.43</td><td>905.09</td><td></td><td>2755.65</td><td>HTTP/2 响应正文</td><td>2000000</td><td>5.8063</td><td>206</td><td></td><td>播放器脚本 e03ac44d，字节 0–1999999</td></tr>
+            <tr><td>2026-12-30T11:26:41&#43;08:00</td><td>中国电信 AS4134</td><td>YouTube</td><td>日本东京</td><td>2</td><td>完成</td><td>1221.58</td><td>1872.66</td><td></td><td>4841.31</td><td>HTTP/2 响应正文</td><td>2000000</td><td>3.3049</td><td>206</td><td></td><td>播放器脚本 e03ac44d，字节 0–1999999</td></tr>
+            <tr><td>2026-12-30T11:26:46&#43;08:00</td><td>中国电信 AS4134</td><td>YouTube</td><td>美国俄勒冈</td><td>3</td><td>完成</td><td>1214.31</td><td>2095.82</td><td></td><td>4080.55</td><td>HTTP/2 响应正文</td><td>2000000</td><td>3.921</td><td>206</td><td></td><td>播放器脚本 e03ac44d，字节 0–1999999</td></tr>
+            <tr><td>2026-12-30T11:26:52&#43;08:00</td><td>中国电信 AS4134</td><td>YouTube</td><td>日本东京</td><td>3</td><td>完成</td><td>207.45</td><td>1664.76</td><td></td><td>4188.16</td><td>HTTP/2 响应正文</td><td>2000000</td><td>3.8203</td><td>206</td><td></td><td>播放器脚本 e03ac44d，字节 0–1999999</td></tr>
+            <tr><td>2026-12-30T11:26:57&#43;08:00</td><td>中国电信 AS4134</td><td>YouTube</td><td>韩国首尔</td><td>3</td><td>完成</td><td>187.27</td><td>1352.19</td><td></td><td>3071.18</td><td>HTTP/2 响应正文</td><td>2000000</td><td>5.2097</td><td>206</td><td></td><td>播放器脚本 e03ac44d，字节 0–1999999</td></tr>
+            <tr><td>2026-12-30T11:27:00&#43;08:00</td><td>中国电信 AS4134</td><td>YouTube</td><td>美国俄勒冈</td><td>4</td><td>完成</td><td>1217.23</td><td>2176.65</td><td></td><td>3996.15</td><td>HTTP/2 响应正文</td><td>2000000</td><td>4.0039</td><td>206</td><td></td><td>播放器脚本 e03ac44d，字节 0–1999999</td></tr>
+            <tr><td>2026-12-30T11:27:06&#43;08:00</td><td>中国电信 AS4134</td><td>YouTube</td><td>韩国首尔</td><td>4</td><td>完成</td><td>195.21</td><td>927.97</td><td></td><td>4138.83</td><td>HTTP/2 响应正文</td><td>2000000</td><td>3.8658</td><td>206</td><td></td><td>播放器脚本 e03ac44d，字节 0–1999999</td></tr>
+            <tr><td>2026-12-30T11:27:10&#43;08:00</td><td>中国电信 AS4134</td><td>YouTube</td><td>日本东京</td><td>4</td><td>完成</td><td>176.26</td><td>1448.85</td><td></td><td>3658.04</td><td>HTTP/2 响应正文</td><td>2000000</td><td>4.3739</td><td>206</td><td></td><td>播放器脚本 e03ac44d，字节 0–1999999</td></tr>
+            <tr><td>2026-12-30T11:27:15&#43;08:00</td><td>中国电信 AS4134</td><td>YouTube</td><td>韩国首尔</td><td>5</td><td>完成</td><td>181.24</td><td>864.56</td><td></td><td>2869.22</td><td>HTTP/2 响应正文</td><td>2000000</td><td>5.5764</td><td>206</td><td></td><td>播放器脚本 e03ac44d，字节 0–1999999</td></tr>
+            <tr><td>2026-12-30T11:27:20&#43;08:00</td><td>中国电信 AS4134</td><td>YouTube</td><td>日本东京</td><td>5</td><td>握手超时</td><td>241.95</td><td></td><td></td><td>7244.44</td><td>HTTP/2 响应正文</td><td>0</td><td></td><td></td><td></td><td>播放器脚本 e03ac44d，字节 0–1999999</td></tr>
+            <tr><td>2026-12-30T11:27:29&#43;08:00</td><td>中国电信 AS4134</td><td>YouTube</td><td>美国俄勒冈</td><td>5</td><td>完成</td><td>1181.66</td><td>1795.69</td><td></td><td>3729.22</td><td>HTTP/2 响应正文</td><td>2000000</td><td>4.2904</td><td>206</td><td></td><td>播放器脚本 e03ac44d，字节 0–1999999</td></tr>
+            <tr><td>2026-12-30T11:27:33&#43;08:00</td><td>中国电信 AS4134</td><td>YouTube</td><td>日本东京</td><td>6</td><td>完成</td><td>183.24</td><td>768.81</td><td></td><td>2551.49</td><td>HTTP/2 响应正文</td><td>2000000</td><td>6.2708</td><td>206</td><td></td><td>播放器脚本 e03ac44d，字节 0–1999999</td></tr>
+            <tr><td>2026-12-30T11:27:37&#43;08:00</td><td>中国电信 AS4134</td><td>YouTube</td><td>美国俄勒冈</td><td>6</td><td>完成</td><td>171.19</td><td>808.56</td><td></td><td>2396.57</td><td>HTTP/2 响应正文</td><td>2000000</td><td>6.6762</td><td>206</td><td></td><td>播放器脚本 e03ac44d，字节 0–1999999</td></tr>
+            <tr><td>2026-12-30T11:27:40&#43;08:00</td><td>中国电信 AS4134</td><td>YouTube</td><td>韩国首尔</td><td>6</td><td>完成</td><td>1209.87</td><td>2114.35</td><td></td><td>3996.13</td><td>HTTP/2 响应正文</td><td>2000000</td><td>4.0039</td><td>206</td><td></td><td>播放器脚本 e03ac44d，字节 0–1999999</td></tr>
+            <tr><td>2026-12-30T11:28:16&#43;08:00</td><td>中国电信 AS4134</td><td>Codex</td><td>日本东京</td><td>1</td><td>完成</td><td>183.1</td><td></td><td>1359.65</td><td>2281.78</td><td>加密连接下行（含握手）</td><td>204991</td><td>0.7187</td><td></td><td>11</td><td>codex debug models，空缓存</td></tr>
+            <tr><td>2026-12-30T11:28:19&#43;08:00</td><td>中国电信 AS4134</td><td>Codex</td><td>韩国首尔</td><td>1</td><td>完成</td><td>193.85</td><td></td><td>1057.16</td><td>1778.88</td><td>加密连接下行（含握手）</td><td>204772</td><td>0.9209</td><td></td><td>11</td><td>codex debug models，空缓存</td></tr>
+            <tr><td>2026-12-30T11:28:21&#43;08:00</td><td>中国电信 AS4134</td><td>Codex</td><td>美国俄勒冈</td><td>1</td><td>完成</td><td>190.63</td><td></td><td>1493.11</td><td>2499.22</td><td>加密连接下行（含握手）</td><td>205133</td><td>0.6566</td><td></td><td>11</td><td>codex debug models，空缓存</td></tr>
+            <tr><td>2026-12-30T11:28:25&#43;08:00</td><td>中国电信 AS4134</td><td>Codex</td><td>韩国首尔</td><td>2</td><td>完成</td><td>212.77</td><td></td><td>1318.85</td><td>2163.2</td><td>加密连接下行（含握手）</td><td>204583</td><td>0.7566</td><td></td><td>11</td><td>codex debug models，空缓存</td></tr>
+            <tr><td>2026-12-30T11:28:28&#43;08:00</td><td>中国电信 AS4134</td><td>Codex</td><td>美国俄勒冈</td><td>2</td><td>完成</td><td>189.43</td><td></td><td>1105.6</td><td>2059.54</td><td>加密连接下行（含握手）</td><td>204890</td><td>0.7959</td><td></td><td>11</td><td>codex debug models，空缓存</td></tr>
+            <tr><td>2026-12-30T11:28:30&#43;08:00</td><td>中国电信 AS4134</td><td>Codex</td><td>日本东京</td><td>2</td><td>完成</td><td>164.14</td><td></td><td>1160.86</td><td>1802.26</td><td>加密连接下行（含握手）</td><td>204593</td><td>0.9082</td><td></td><td>11</td><td>codex debug models，空缓存</td></tr>
+            <tr><td>2026-12-30T11:28:33&#43;08:00</td><td>中国电信 AS4134</td><td>Codex</td><td>美国俄勒冈</td><td>3</td><td>完成</td><td>182.49</td><td></td><td>1123.11</td><td>1784.15</td><td>加密连接下行（含握手）</td><td>204597</td><td>0.9174</td><td></td><td>11</td><td>codex debug models，空缓存</td></tr>
+            <tr><td>2026-12-30T11:28:35&#43;08:00</td><td>中国电信 AS4134</td><td>Codex</td><td>日本东京</td><td>3</td><td>完成</td><td>192.92</td><td></td><td>1047.7</td><td>1758.25</td><td>加密连接下行（含握手）</td><td>204912</td><td>0.9323</td><td></td><td>11</td><td>codex debug models，空缓存</td></tr>
+            <tr><td>2026-12-30T11:28:37&#43;08:00</td><td>中国电信 AS4134</td><td>Codex</td><td>韩国首尔</td><td>3</td><td>完成</td><td>196.38</td><td></td><td>1374.82</td><td>2879.84</td><td>加密连接下行（含握手）</td><td>204803</td><td>0.5689</td><td></td><td>11</td><td>codex debug models，空缓存</td></tr>
+            <tr><td>2026-12-30T11:28:41&#43;08:00</td><td>中国电信 AS4134</td><td>Codex</td><td>美国俄勒冈</td><td>4</td><td>完成</td><td>191.47</td><td></td><td>2387.34</td><td>3686.49</td><td>加密连接下行（含握手）</td><td>205315</td><td>0.4456</td><td></td><td>11</td><td>codex debug models，空缓存</td></tr>
+            <tr><td>2026-12-30T11:28:45&#43;08:00</td><td>中国电信 AS4134</td><td>Codex</td><td>韩国首尔</td><td>4</td><td>完成</td><td>200.69</td><td></td><td>1377.47</td><td>2668.2</td><td>加密连接下行（含握手）</td><td>204632</td><td>0.6135</td><td></td><td>11</td><td>codex debug models，空缓存</td></tr>
+            <tr><td>2026-12-30T11:28:51&#43;08:00</td><td>中国电信 AS4134</td><td>Codex</td><td>日本东京</td><td>4</td><td>完成</td><td>199.67</td><td></td><td>1164.98</td><td>2065.48</td><td>加密连接下行（含握手）</td><td>205397</td><td>0.7955</td><td></td><td>11</td><td>codex debug models，空缓存</td></tr>
+            <tr><td>2026-12-30T11:28:54&#43;08:00</td><td>中国电信 AS4134</td><td>Codex</td><td>韩国首尔</td><td>5</td><td>完成</td><td>1197.34</td><td></td><td>2060.47</td><td>2809.22</td><td>加密连接下行（含握手）</td><td>204825</td><td>0.5833</td><td></td><td>11</td><td>codex debug models，空缓存</td></tr>
+            <tr><td>2026-12-30T11:28:58&#43;08:00</td><td>中国电信 AS4134</td><td>Codex</td><td>日本东京</td><td>5</td><td>完成</td><td>163.29</td><td></td><td>1170.07</td><td>1907.36</td><td>加密连接下行（含握手）</td><td>204755</td><td>0.8588</td><td></td><td>11</td><td>codex debug models，空缓存</td></tr>
+            <tr><td>2026-12-30T11:29:00&#43;08:00</td><td>中国电信 AS4134</td><td>Codex</td><td>美国俄勒冈</td><td>5</td><td>完成</td><td>182.0</td><td></td><td>1260.93</td><td>2024.96</td><td>加密连接下行（含握手）</td><td>204982</td><td>0.8098</td><td></td><td>11</td><td>codex debug models，空缓存</td></tr>
+            <tr><td>2026-12-30T11:29:04&#43;08:00</td><td>中国电信 AS4134</td><td>Codex</td><td>日本东京</td><td>6</td><td>完成</td><td>187.27</td><td></td><td>2049.5</td><td>3372.41</td><td>加密连接下行（含握手）</td><td>204860</td><td>0.486</td><td></td><td>11</td><td>codex debug models，空缓存</td></tr>
+            <tr><td>2026-12-30T11:29:08&#43;08:00</td><td>中国电信 AS4134</td><td>Codex</td><td>美国俄勒冈</td><td>6</td><td>完成</td><td>197.93</td><td></td><td>1746.33</td><td>2848.18</td><td>加密连接下行（含握手）</td><td>204608</td><td>0.5747</td><td></td><td>11</td><td>codex debug models，空缓存</td></tr>
+            <tr><td>2026-12-30T11:29:11&#43;08:00</td><td>中国电信 AS4134</td><td>Codex</td><td>韩国首尔</td><td>6</td><td>完成</td><td>1303.51</td><td></td><td>3677.45</td><td>5037.15</td><td>加密连接下行（含握手）</td><td>204939</td><td>0.3255</td><td></td><td>11</td><td>codex debug models，空缓存</td></tr>
+            <tr><td>2026-12-30T11:32:03&#43;08:00</td><td>中国移动 AS56041</td><td>YouTube</td><td>日本东京</td><td>1</td><td>完成</td><td>52.74</td><td>231.79</td><td></td><td>916.7</td><td>HTTP/2 响应正文</td><td>2000000</td><td>17.4539</td><td>206</td><td></td><td>播放器脚本 e03ac44d，字节 0–1999999</td></tr>
+            <tr><td>2026-12-30T11:32:09&#43;08:00</td><td>中国移动 AS56041</td><td>YouTube</td><td>韩国首尔</td><td>1</td><td>完成</td><td>60.46</td><td>345.91</td><td></td><td>1061.68</td><td>HTTP/2 响应正文</td><td>2000000</td><td>15.0705</td><td>206</td><td></td><td>播放器脚本 e03ac44d，字节 0–1999999</td></tr>
+            <tr><td>2026-12-30T11:32:14&#43;08:00</td><td>中国移动 AS56041</td><td>YouTube</td><td>美国俄勒冈</td><td>1</td><td>完成</td><td>201.39</td><td>954.09</td><td></td><td>2333.19</td><td>HTTP/2 响应正文</td><td>2000000</td><td>6.8576</td><td>206</td><td></td><td>播放器脚本 e03ac44d，字节 0–1999999</td></tr>
+            <tr><td>2026-12-30T11:32:18&#43;08:00</td><td>中国移动 AS56041</td><td>YouTube</td><td>韩国首尔</td><td>2</td><td>完成</td><td>57.8</td><td>336.13</td><td></td><td>1020.86</td><td>HTTP/2 响应正文</td><td>2000000</td><td>15.6731</td><td>206</td><td></td><td>播放器脚本 e03ac44d，字节 0–1999999</td></tr>
+            <tr><td>2026-12-30T11:32:19&#43;08:00</td><td>中国移动 AS56041</td><td>YouTube</td><td>美国俄勒冈</td><td>2</td><td>完成</td><td>206.97</td><td>990.83</td><td></td><td>2357.48</td><td>HTTP/2 响应正文</td><td>2000000</td><td>6.7869</td><td>206</td><td></td><td>播放器脚本 e03ac44d，字节 0–1999999</td></tr>
+            <tr><td>2026-12-30T11:32:23&#43;08:00</td><td>中国移动 AS56041</td><td>YouTube</td><td>日本东京</td><td>2</td><td>完成</td><td>48.42</td><td>238.45</td><td></td><td>916.82</td><td>HTTP/2 响应正文</td><td>2000000</td><td>17.4516</td><td>206</td><td></td><td>播放器脚本 e03ac44d，字节 0–1999999</td></tr>
+            <tr><td>2026-12-30T11:32:25&#43;08:00</td><td>中国移动 AS56041</td><td>YouTube</td><td>美国俄勒冈</td><td>3</td><td>完成</td><td>212.27</td><td>980.29</td><td></td><td>2428.23</td><td>HTTP/2 响应正文</td><td>2000000</td><td>6.5892</td><td>206</td><td></td><td>播放器脚本 e03ac44d，字节 0–1999999</td></tr>
+            <tr><td>2026-12-30T11:32:31&#43;08:00</td><td>中国移动 AS56041</td><td>YouTube</td><td>日本东京</td><td>3</td><td>完成</td><td>48.21</td><td>247.74</td><td></td><td>957.16</td><td>HTTP/2 响应正文</td><td>2000000</td><td>16.7161</td><td>206</td><td></td><td>播放器脚本 e03ac44d，字节 0–1999999</td></tr>
+            <tr><td>2026-12-30T11:32:33&#43;08:00</td><td>中国移动 AS56041</td><td>YouTube</td><td>韩国首尔</td><td>3</td><td>完成</td><td>59.29</td><td>361.87</td><td></td><td>1242.01</td><td>HTTP/2 响应正文</td><td>2000000</td><td>12.8823</td><td>206</td><td></td><td>播放器脚本 e03ac44d，字节 0–1999999</td></tr>
+            <tr><td>2026-12-30T11:32:43&#43;08:00</td><td>中国移动 AS56041</td><td>YouTube</td><td>美国俄勒冈</td><td>4</td><td>完成</td><td>218.64</td><td>996.08</td><td></td><td>2414.47</td><td>HTTP/2 响应正文</td><td>2000000</td><td>6.6267</td><td>206</td><td></td><td>播放器脚本 e03ac44d，字节 0–1999999</td></tr>
+            <tr><td>2026-12-30T11:32:55&#43;08:00</td><td>中国移动 AS56041</td><td>YouTube</td><td>韩国首尔</td><td>4</td><td>完成</td><td>80.01</td><td>352.79</td><td></td><td>1094.16</td><td>HTTP/2 响应正文</td><td>2000000</td><td>14.6231</td><td>206</td><td></td><td>播放器脚本 e03ac44d，字节 0–1999999</td></tr>
+            <tr><td>2026-12-30T11:33:02&#43;08:00</td><td>中国移动 AS56041</td><td>YouTube</td><td>日本东京</td><td>4</td><td>完成</td><td>49.5</td><td>241.61</td><td></td><td>923.15</td><td>HTTP/2 响应正文</td><td>2000000</td><td>17.332</td><td>206</td><td></td><td>播放器脚本 e03ac44d，字节 0–1999999</td></tr>
+            <tr><td>2026-12-30T11:33:04&#43;08:00</td><td>中国移动 AS56041</td><td>YouTube</td><td>韩国首尔</td><td>5</td><td>完成</td><td>162.29</td><td>459.52</td><td></td><td>1197.81</td><td>HTTP/2 响应正文</td><td>2000000</td><td>13.3577</td><td>206</td><td></td><td>播放器脚本 e03ac44d，字节 0–1999999</td></tr>
+            <tr><td>2026-12-30T11:33:08&#43;08:00</td><td>中国移动 AS56041</td><td>YouTube</td><td>日本东京</td><td>5</td><td>完成</td><td>54.78</td><td>232.49</td><td></td><td>894.15</td><td>HTTP/2 响应正文</td><td>2000000</td><td>17.8941</td><td>206</td><td></td><td>播放器脚本 e03ac44d，字节 0–1999999</td></tr>
+            <tr><td>2026-12-30T11:33:13&#43;08:00</td><td>中国移动 AS56041</td><td>YouTube</td><td>美国俄勒冈</td><td>5</td><td>完成</td><td>207.02</td><td>968.9</td><td></td><td>2442.74</td><td>HTTP/2 响应正文</td><td>2000000</td><td>6.55</td><td>206</td><td></td><td>播放器脚本 e03ac44d，字节 0–1999999</td></tr>
+            <tr><td>2026-12-30T11:33:20&#43;08:00</td><td>中国移动 AS56041</td><td>YouTube</td><td>日本东京</td><td>6</td><td>完成</td><td>46.25</td><td>224.25</td><td></td><td>895.38</td><td>HTTP/2 响应正文</td><td>2000000</td><td>17.8695</td><td>206</td><td></td><td>播放器脚本 e03ac44d，字节 0–1999999</td></tr>
+            <tr><td>2026-12-30T11:33:31&#43;08:00</td><td>中国移动 AS56041</td><td>YouTube</td><td>美国俄勒冈</td><td>6</td><td>完成</td><td>212.71</td><td>962.09</td><td></td><td>2612.78</td><td>HTTP/2 响应正文</td><td>2000000</td><td>6.1237</td><td>206</td><td></td><td>播放器脚本 e03ac44d，字节 0–1999999</td></tr>
+            <tr><td>2026-12-30T11:33:36&#43;08:00</td><td>中国移动 AS56041</td><td>YouTube</td><td>韩国首尔</td><td>6</td><td>完成</td><td>73.41</td><td>365.36</td><td></td><td>1065.78</td><td>HTTP/2 响应正文</td><td>2000000</td><td>15.0125</td><td>206</td><td></td><td>播放器脚本 e03ac44d，字节 0–1999999</td></tr>
+            <tr><td>2026-12-30T11:34:04&#43;08:00</td><td>中国移动 AS56041</td><td>Codex</td><td>日本东京</td><td>1</td><td>完成</td><td>43.7</td><td></td><td>801.55</td><td>948.93</td><td>加密连接下行（含握手）</td><td>204777</td><td>1.7264</td><td></td><td>11</td><td>codex debug models，空缓存</td></tr>
+            <tr><td>2026-12-30T11:34:06&#43;08:00</td><td>中国移动 AS56041</td><td>Codex</td><td>韩国首尔</td><td>1</td><td>完成</td><td>54.89</td><td></td><td>507.11</td><td>689.43</td><td>加密连接下行（含握手）</td><td>204940</td><td>2.3781</td><td></td><td>11</td><td>codex debug models，空缓存</td></tr>
+            <tr><td>2026-12-30T11:34:10&#43;08:00</td><td>中国移动 AS56041</td><td>Codex</td><td>美国俄勒冈</td><td>1</td><td>完成</td><td>223.14</td><td></td><td>1503.97</td><td>2219.39</td><td>加密连接下行（含握手）</td><td>204721</td><td>0.7379</td><td></td><td>11</td><td>codex debug models，空缓存</td></tr>
+            <tr><td>2026-12-30T11:34:13&#43;08:00</td><td>中国移动 AS56041</td><td>Codex</td><td>韩国首尔</td><td>2</td><td>完成</td><td>63.19</td><td></td><td>594.49</td><td>788.06</td><td>加密连接下行（含握手）</td><td>204711</td><td>2.0781</td><td></td><td>11</td><td>codex debug models，空缓存</td></tr>
+            <tr><td>2026-12-30T11:34:15&#43;08:00</td><td>中国移动 AS56041</td><td>Codex</td><td>美国俄勒冈</td><td>2</td><td>完成</td><td>198.82</td><td></td><td>1338.47</td><td>1988.27</td><td>加密连接下行（含握手）</td><td>205126</td><td>0.8253</td><td></td><td>11</td><td>codex debug models，空缓存</td></tr>
+            <tr><td>2026-12-30T11:34:18&#43;08:00</td><td>中国移动 AS56041</td><td>Codex</td><td>日本东京</td><td>2</td><td>完成</td><td>46.35</td><td></td><td>518.44</td><td>663.76</td><td>加密连接下行（含握手）</td><td>205119</td><td>2.4722</td><td></td><td>11</td><td>codex debug models，空缓存</td></tr>
+            <tr><td>2026-12-30T11:34:19&#43;08:00</td><td>中国移动 AS56041</td><td>Codex</td><td>美国俄勒冈</td><td>3</td><td>完成</td><td>233.56</td><td></td><td>1262.58</td><td>1949.87</td><td>加密连接下行（含握手）</td><td>205040</td><td>0.8412</td><td></td><td>11</td><td>codex debug models，空缓存</td></tr>
+            <tr><td>2026-12-30T11:34:23&#43;08:00</td><td>中国移动 AS56041</td><td>Codex</td><td>日本东京</td><td>3</td><td>完成</td><td>44.47</td><td></td><td>463.1</td><td>635.5</td><td>加密连接下行（含握手）</td><td>204908</td><td>2.5795</td><td></td><td>11</td><td>codex debug models，空缓存</td></tr>
+            <tr><td>2026-12-30T11:34:25&#43;08:00</td><td>中国移动 AS56041</td><td>Codex</td><td>韩国首尔</td><td>3</td><td>完成</td><td>77.02</td><td></td><td>695.07</td><td>903.74</td><td>加密连接下行（含握手）</td><td>204611</td><td>1.8112</td><td></td><td>11</td><td>codex debug models，空缓存</td></tr>
+            <tr><td>2026-12-30T11:34:28&#43;08:00</td><td>中国移动 AS56041</td><td>Codex</td><td>美国俄勒冈</td><td>4</td><td>完成</td><td>212.13</td><td></td><td>1420.45</td><td>2094.82</td><td>加密连接下行（含握手）</td><td>204673</td><td>0.7816</td><td></td><td>11</td><td>codex debug models，空缓存</td></tr>
+            <tr><td>2026-12-30T11:34:34&#43;08:00</td><td>中国移动 AS56041</td><td>Codex</td><td>韩国首尔</td><td>4</td><td>完成</td><td>95.13</td><td></td><td>818.44</td><td>1007.23</td><td>加密连接下行（含握手）</td><td>204777</td><td>1.6265</td><td></td><td>11</td><td>codex debug models，空缓存</td></tr>
+            <tr><td>2026-12-30T11:34:41&#43;08:00</td><td>中国移动 AS56041</td><td>Codex</td><td>日本东京</td><td>4</td><td>完成</td><td>52.75</td><td></td><td>579.45</td><td>753.97</td><td>加密连接下行（含握手）</td><td>204516</td><td>2.17</td><td></td><td>11</td><td>codex debug models，空缓存</td></tr>
+            <tr><td>2026-12-30T11:34:47&#43;08:00</td><td>中国移动 AS56041</td><td>Codex</td><td>韩国首尔</td><td>5</td><td>完成</td><td>66.24</td><td></td><td>548.13</td><td>738.83</td><td>加密连接下行（含握手）</td><td>204939</td><td>2.2191</td><td></td><td>11</td><td>codex debug models，空缓存</td></tr>
+            <tr><td>2026-12-30T11:34:51&#43;08:00</td><td>中国移动 AS56041</td><td>Codex</td><td>日本东京</td><td>5</td><td>完成</td><td>46.3</td><td></td><td>563.37</td><td>713.57</td><td>加密连接下行（含握手）</td><td>204565</td><td>2.2934</td><td></td><td>11</td><td>codex debug models，空缓存</td></tr>
+            <tr><td>2026-12-30T11:34:55&#43;08:00</td><td>中国移动 AS56041</td><td>Codex</td><td>美国俄勒冈</td><td>5</td><td>完成</td><td>229.11</td><td></td><td>1263.33</td><td>1920.51</td><td>加密连接下行（含握手）</td><td>204778</td><td>0.853</td><td></td><td>11</td><td>codex debug models，空缓存</td></tr>
+            <tr><td>2026-12-30T11:34:58&#43;08:00</td><td>中国移动 AS56041</td><td>Codex</td><td>日本东京</td><td>6</td><td>完成</td><td>51.48</td><td></td><td>539.99</td><td>684.53</td><td>加密连接下行（含握手）</td><td>204733</td><td>2.3927</td><td></td><td>11</td><td>codex debug models，空缓存</td></tr>
+            <tr><td>2026-12-30T11:34:59&#43;08:00</td><td>中国移动 AS56041</td><td>Codex</td><td>美国俄勒冈</td><td>6</td><td>完成</td><td>208.28</td><td></td><td>1257.95</td><td>1930.36</td><td>加密连接下行（含握手）</td><td>204959</td><td>0.8494</td><td></td><td>11</td><td>codex debug models，空缓存</td></tr>
+            <tr><td>2026-12-30T11:35:02&#43;08:00</td><td>中国移动 AS56041</td><td>Codex</td><td>韩国首尔</td><td>6</td><td>完成</td><td>60.19</td><td></td><td>535.47</td><td>735.55</td><td>加密连接下行（含握手）</td><td>204787</td><td>2.2273</td><td></td><td>11</td><td>codex debug models，空缓存</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </details>
+</div>
+<div class="ls-file">
+  <span class="ls-type">HTML</span>
+  <span class="ls-name">lightsail-telecom-mobile-20261230.html</span>
+  <div class="ls-actions">
+      <a href="/benchmarks/lightsail/2026-12-30/lightsail-telecom-mobile-20261230.html" target="_blank" rel="noopener">打开图表 ↗</a>
+      <a href="/benchmarks/lightsail/2026-12-30/lightsail-telecom-mobile-20261230.html" download="lightsail-telecom-mobile-20261230.html" aria-label="下载 lightsail-telecom-mobile-20261230.html">下载</a>
+  </div>
+</div>
+<div class="ls-file">
+  <span class="ls-type">JSONL</span>
+  <span class="ls-name">observations.jsonl</span>
+  <div class="ls-actions">
+      <a href="/benchmarks/lightsail/2026-12-30/observations.jsonl" download="observations.jsonl" aria-label="下载 observations.jsonl">下载</a>
+  </div>
+</div>
+<div class="ls-file">
+  <span class="ls-type">MD</span>
+  <span class="ls-name">README.md</span>
+  <div class="ls-actions">
+      <a href="/benchmarks/lightsail/2026-12-30/README.html">阅读说明</a>
+  </div>
+</div>
+<div class="ls-file">
+  <span class="ls-type">ZIP</span>
+  <span class="ls-name">tokyo-mobile-trial.zip</span>
+  <div class="ls-actions">
+      <a href="/benchmarks/lightsail/2026-12-30/tokyo-mobile-trial.zip" download="tokyo-mobile-trial.zip" aria-label="下载 tokyo-mobile-trial.zip">下载</a>
+  </div>
+</div>
+
+        <details class="ls-dir" open>
+          <summary>tokyo-mobile-trial/</summary><div class="ls-file">
+  <span class="ls-type">MD</span>
+  <span class="ls-name">README.md</span>
+  <div class="ls-actions">
+      <a href="/benchmarks/lightsail/2026-12-30/tokyo-mobile-trial/README.html">阅读说明</a>
+  </div>
+</div>
+<div class="ls-file">
+  <span class="ls-type">PY</span>
+  <span class="ls-name">test_tokyo_mobile.py</span>
+  <div class="ls-actions"><a class="code-preview-link" href="/benchmarks/lightsail/2026-12-30/tokyo-mobile-trial/test_tokyo_mobile.py" data-code-preview="/code-previews/4e12b15017b201307145489f3bc2f64b27ab9b3f1d750224cc4ee92f5400dbd1.json" data-code-filename="test_tokyo_mobile.py">预览源码</a>
+      <a href="/benchmarks/lightsail/2026-12-30/tokyo-mobile-trial/test_tokyo_mobile.py" download="test_tokyo_mobile.py" aria-label="下载 test_tokyo_mobile.py">下载</a>
+  </div>
+</div>
+<div class="ls-file">
+  <span class="ls-type">PY</span>
+  <span class="ls-name">tokyo_mobile.py</span>
+  <div class="ls-actions"><a class="code-preview-link" href="/benchmarks/lightsail/2026-12-30/tokyo-mobile-trial/tokyo_mobile.py" data-code-preview="/code-previews/4c5ac67c58406222d720141ccfabe2e2e7ab8383d21c0968d13d0447eff0a077.json" data-code-filename="tokyo_mobile.py">预览源码</a>
+      <a href="/benchmarks/lightsail/2026-12-30/tokyo-mobile-trial/tokyo_mobile.py" download="tokyo_mobile.py" aria-label="下载 tokyo_mobile.py">下载</a>
+  </div>
+</div>
+<div class="ls-file">
+  <span class="ls-type">JS</span>
+  <span class="ls-name">verge_trial.js</span>
+  <div class="ls-actions"><a class="code-preview-link" href="/benchmarks/lightsail/2026-12-30/tokyo-mobile-trial/verge_trial.js" data-code-preview="/code-previews/04b8c7e49a2960c5760768e9103fef75fc48f42e9b1391ac4acead62d612b8ed.json" data-code-filename="verge_trial.js">预览源码</a>
+      <a href="/benchmarks/lightsail/2026-12-30/tokyo-mobile-trial/verge_trial.js" download="verge_trial.js" aria-label="下载 verge_trial.js">下载</a>
+  </div>
+</div>
+</details>
+    </details>
+</div>]]></content><category scheme="https://1024daniel.github.io/tags/lightsail" term="lightsail" label="Lightsail"/><category scheme="https://1024daniel.github.io/tags/mihomo" term="mihomo" label="Mihomo"/><category scheme="https://1024daniel.github.io/tags/clash-verge" term="clash-verge" label="Clash Verge"/><category scheme="https://1024daniel.github.io/tags/wsl" term="wsl" label="WSL"/><category scheme="https://1024daniel.github.io/tags/ssh" term="ssh" label="SSH"/></entry></feed>

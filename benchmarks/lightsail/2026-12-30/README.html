@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lightsail 电信与移动对照测试 · 2026-12-30</title>
+  <link rel="stylesheet" href="/css/lightsail-archive.min.bc0862531550e5542de81789e46a0ceeff4e9de195d8c7efd52359ee922006fd.css">
+</head>
+<body class="ls-readme"><main><h1 id="lightsail-电信与移动对照测试--2026-12-30">Lightsail 电信与移动对照测试 · 2026-12-30</h1>
+<p>本次移动线路上，东京的 Codex 模型目录响应最快，YouTube 脚本下载也最快。电信线路上，东京的 Codex 表现最好，首尔的 YouTube 首字节最快。两次采样相隔约 6 分钟，结果只代表当时的线路状况。</p>
+<p><a href="lightsail-telecom-mobile-20261230.html">离线对比图表</a> · <a href="lightsail-telecom-mobile-20261230.csv">72 条采样明细</a> · <a href="observations.jsonl">逐次诊断数据</a> · <a href="tokyo-mobile-trial/README.html">东京移动通道试用说明</a></p>
+<table>
+  <thead>
+      <tr>
+          <th>服务</th>
+          <th>节点</th>
+          <th style="text-align: right">电信耗时</th>
+          <th style="text-align: right">移动耗时</th>
+          <th style="text-align: right">电信平均下载速率</th>
+          <th style="text-align: right">移动平均下载速率</th>
+      </tr>
+  </thead>
+  <tbody>
+      <tr>
+          <td>Codex</td>
+          <td>东京</td>
+          <td style="text-align: right">1,986 ms</td>
+          <td style="text-align: right">699 ms</td>
+          <td style="text-align: right">0.78 Mbps</td>
+          <td style="text-align: right">2.27 Mbps</td>
+      </tr>
+      <tr>
+          <td>Codex</td>
+          <td>首尔</td>
+          <td style="text-align: right">2,739 ms</td>
+          <td style="text-align: right">763 ms</td>
+          <td style="text-align: right">0.63 Mbps</td>
+          <td style="text-align: right">2.06 Mbps</td>
+      </tr>
+      <tr>
+          <td>Codex</td>
+          <td>俄勒冈</td>
+          <td style="text-align: right">2,279 ms</td>
+          <td style="text-align: right">1,969 ms</td>
+          <td style="text-align: right">0.70 Mbps</td>
+          <td style="text-align: right">0.81 Mbps</td>
+      </tr>
+      <tr>
+          <td>YouTube</td>
+          <td>东京</td>
+          <td style="text-align: right">1,449 ms</td>
+          <td style="text-align: right">235 ms</td>
+          <td style="text-align: right">4.41 Mbps</td>
+          <td style="text-align: right">17.45 Mbps</td>
+      </tr>
+      <tr>
+          <td>YouTube</td>
+          <td>首尔</td>
+          <td style="text-align: right">1,082 ms</td>
+          <td style="text-align: right">357 ms</td>
+          <td style="text-align: right">4.71 Mbps</td>
+          <td style="text-align: right">14.44 Mbps</td>
+      </tr>
+      <tr>
+          <td>YouTube</td>
+          <td>俄勒冈</td>
+          <td style="text-align: right">1,528 ms</td>
+          <td style="text-align: right">975 ms</td>
+          <td style="text-align: right">4.79 Mbps</td>
+          <td style="text-align: right">6.59 Mbps</td>
+      </tr>
+  </tbody>
+</table>
+<p>表中 <strong>Codex 耗时</strong>指完整接收模型目录的时间，<strong>YouTube 耗时</strong>指收到首字节的时间。两者均取成功样本的中位数。下载速率按成功请求逐次计算后取算术平均。电信东京第 5 轮 YouTube 请求在握手时超时，保留在明细里。电信完成 35/36 次，移动完成 36/36 次。</p>
+<h2 id="如何解读数据">如何解读数据</h2>
+<ul>
+<li><strong>线路</strong>　时间均为 UTC+8。电信 AS4134 在 11:26–11:29 采样，移动 AS56041 在 11:32–11:35 采样。每条线路固定一个公网来源，逐次从服务器核对，三个地区轮换顺序，每项服务各测 6 轮。</li>
+<li><strong>连接</strong>　隔离的 Mihomo 使用原始 VLESS + REALITY + Vision 节点。SSH 用于核对服务器看到的来源。计时包含所选连接的 TCP 建连耗时，扣除筛选线路和核对来源的等待时间。</li>
+<li><strong>Codex</strong>　用空缓存运行 <code>codex debug models</code>，各次均取回同一份含 11 个模型的目录。计量加密连接的下行字节，含握手。该结果无法推算模型生成首字的时间。</li>
+<li><strong>YouTube</strong>　通过 HTTP/2 单连接下载播放器脚本 <code>e03ac44d</code> 的前 2,000,000 字节，完成时返回 HTTP 206。统计响应正文，未测试视频分片、缓冲或 QUIC。</li>
+</ul>
+<p>CSV 已包含原先单独导出的 36 条电信记录。JSONL 与 CSV 按采样时间一一对应，另保留退出码、YouTube 的 TLS 耗时和 Codex 的缓存写入结果等诊断字段。JSONL 中时间间隔单位为毫秒，速率单位为 Mbps。下载图表和 CSV 时请将两者保存在同一目录。</p>
+<h2 id="东京移动通道">东京移动通道</h2>
+<p><a href="tokyo-mobile-trial/README.html">试用代码和文档</a> · <a href="tokyo-mobile-trial.zip">下载试用包</a></p>
+<p>试用工具只支持东京，默认由两条已验证移动来源的 SSH 连接分担流量。两路错开健康检查，遇到应答延迟或需要错开建连时间时，最多临时增加一路。已有的 Verge 试用项仍使用 <code>127.0.0.1:17893</code>。上表的三地对照测试直接连接各节点的 TCP 443，两种方式的耗时不能混用。试用包包含脚本、Verge 扩展、离线测试和说明，私有参数单独保存在本机。</p>
+</main></body>
+</html>
