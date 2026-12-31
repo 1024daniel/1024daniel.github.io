@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?><feed xmlns="http://www.w3.org/2005/Atom" xml:lang="en-us"><generator uri="https://gohugo.io/" version="0.161.1">Hugo</generator><title type="html">徐徐微风</title><link href="https://1024daniel.github.io/posts/" rel="alternate" type="text/html" title="html"/><link href="https://1024daniel.github.io/posts/index.xml" rel="alternate" type="application/rss+xml" title="rss"/><updated>2026-12-31T08:17:54+00:00</updated><author><name>Daniel Diana</name></author><id>https://1024daniel.github.io/posts/</id><entry><title type="html">多宽带环境下，如何固定移动线路访问东京 Lightsail</title><link href="https://1024daniel.github.io/posts/systems/networking/clash/lightsail_tokyo_mobile/" rel="alternate" type="text/html"/><id>https://1024daniel.github.io/posts/systems/networking/clash/lightsail_tokyo_mobile/</id><author><name>Daniel Diana</name></author><published>2026-12-30T14:56:00+08:00</published><updated>2026-12-30T14:56:00+08:00</updated><content type="html"><![CDATA[<blockquote>在 WSL 用两条移动 SSH 连接分担流量，为 Clash Verge 提供固定入口。两路错开健康检查，短时卡顿或需要错峰时预建第三条通道。</blockquote><p>家里有多条宽带时，即使一直选同一个东京节点，新连接也可能分别从电信、联通和移动发出。这里让 WSL 保持两条经过东京服务器确认的移动 SSH 连接。<strong>一条断开时，另一条可以继续接收新连接。</strong> 两条通道共用 <code>127.0.0.1:17893</code>，已有的 Clash Verge 移动试用项可以沿用。</p>
+<?xml version="1.0" encoding="utf-8"?><feed xmlns="http://www.w3.org/2005/Atom" xml:lang="en-us"><generator uri="https://gohugo.io/" version="0.161.1">Hugo</generator><title type="html">徐徐微风</title><link href="https://1024daniel.github.io/posts/" rel="alternate" type="text/html" title="html"/><link href="https://1024daniel.github.io/posts/index.xml" rel="alternate" type="application/rss+xml" title="rss"/><updated>2026-12-31T12:45:58+00:00</updated><author><name>Daniel Diana</name></author><id>https://1024daniel.github.io/posts/</id><entry><title type="html">多宽带环境下，如何固定移动线路访问东京 Lightsail</title><link href="https://1024daniel.github.io/posts/systems/networking/clash/lightsail_tokyo_mobile/" rel="alternate" type="text/html"/><id>https://1024daniel.github.io/posts/systems/networking/clash/lightsail_tokyo_mobile/</id><author><name>Daniel Diana</name></author><published>2026-12-30T14:56:00+08:00</published><updated>2026-12-30T14:56:00+08:00</updated><content type="html"><![CDATA[<blockquote>在 WSL 用两条移动 SSH 连接分担流量，为 Clash Verge 提供固定入口。两路错开健康检查，短时卡顿或需要错峰时预建第三条通道。</blockquote><p>家里有多条宽带时，即使一直选同一个东京节点，新连接也可能分别从电信、联通和移动发出。这里让 WSL 保持两条经过东京服务器确认的移动 SSH 连接。<strong>一条断开时，另一条可以继续接收新连接。</strong> 两条通道共用 <code>127.0.0.1:17893</code>，已有的 Clash Verge 移动试用项可以沿用。</p>
 <h2 id="固定的是哪一段">固定的是哪一段</h2>
 <p><a href="/posts/systems/networking/clash/lightsail_carrier_benchmarks/">电信与移动的三地对照测试</a>中，移动直连东京下载播放器脚本的平均速率达到 17.45 Mbps。日常使用时，我希望新请求也能留在这条宽带上。试用工具让多条业务连接复用已经选好宽带的 SSH 会话。多了一层 SSH 封装，实际速率需要另外测量。</p>
 
@@ -1419,9 +1419,9 @@ document.addEventListener("DOMContentLoaded", () => {
       </tr>
   </tbody>
 </table>
-<p>定义见 <a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/kv_cache_interface.py:95">kv_cache_interface.py:95</a>、<a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/kv_cache_interface.py:143">AttentionSpec:143</a>、<a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/kv_cache_interface.py:792">KVCacheTensor / Group / Config:792</a>。</p>
+<p>定义见 kv_cache_interface.py:95、AttentionSpec:143、KVCacheTensor / Group / Config:792。</p>
 <h3 id="代码摘录-1普通-full-attention-的单层页字节数">代码摘录 1：普通 Full attention 的单层页字节数</h3>
-<p>以下是 <code>FullAttentionSpec.real_page_size_bytes</code> 非 NVFP4 分支的原文，来源 <a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/kv_cache_interface.py:293">kv_cache_interface.py:293</a>，第 293–298 行：</p>
+<p>以下是 <code>FullAttentionSpec.real_page_size_bytes</code> 非 NVFP4 分支的原文，来源 kv_cache_interface.py:293，第 293–298 行：</p>
 <div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none;"><code class="language-python" data-lang="python"><span style="display:flex;"><span><span style="color:#66d9ef">return</span> (
 </span></span><span style="display:flex;"><span>    self<span style="color:#f92672">.</span>block_size
 </span></span><span style="display:flex;"><span>    <span style="color:#f92672">*</span> self<span style="color:#f92672">.</span>num_kv_heads
@@ -1437,7 +1437,7 @@ P_{layer}=B\times H\times(D_k+D_v)\times S
 \[
 P_{pool}=L\times P_{layer},\qquad
 N_{blocks}=\left\lfloor\frac{M_{available}}{P_{pool}}\right\rfloor
-\]<p>实现见 <a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/core/kv_cache_utils.py:930">get_num_blocks:930</a>。这不意味着这些层的内存一定合并成一个张量；它首先是调度器统一分配一个 block ID 所对应的容量成本。</p>
+\]<p>实现见 get_num_blocks:930。这不意味着这些层的内存一定合并成一个张量；它首先是调度器统一分配一个 block ID 所对应的容量成本。</p>
 <p>取 <code>B=16,H=8,Dk=Dv=128,S=2(BF16),L=32</code>：</p>
 <table>
   <thead>
@@ -1483,14 +1483,14 @@ N_{blocks}=\left\lfloor\frac{M_{available}}{P_{pool}}\right\rfloor
 <p>该例仅用于理解公式，不代表 Houmo 或某个真实模型的测量结果。多请求最后一块不满、hybrid padding、量化 scales、前缀共享都会改变实际有效容量。</p>
 <p>几个容易误算的地方：</p>
 <ul>
-<li><code>H</code> 是分片后的本地 head 数。Llama 示例在 TP 足够大、KV heads 少于 TP 时会复制 KV heads，采用 <code>max(1, total_num_kv_heads // tp_size)</code>，不能无条件使用整模型 head 数再除任意 TP。见 <a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/model_executor/models/llama.py:142">llama.py:142</a>。</li>
-<li><code>AttentionSpec.page_size_bytes</code> 还会计入 per-token-head scales：K/V 各一个 FP32 scale，共 <code>2 × B × H × 4</code> 字节；<code>page_size_padded</code> 可继续扩大页。见 <a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/kv_cache_interface.py:152">kv_cache_interface.py:152</a>。</li>
-<li>MLA 缓存与普通独立 K/V 的形式不同，不能总乘 2；该版本还区分 <code>storage_block_size</code> 与逻辑 <code>block_size</code>。见 <a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/kv_cache_interface.py:349">MLAAttentionSpec:349</a>。</li>
-<li>Full attention 的单请求最大需求为 <code>ceil(max_model_len / B) × page_size_bytes</code>；启用 context parallel 时需先按其实现调整本地保存长度。见 <a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/kv_cache_interface.py:210">max_memory_usage_bytes:210</a>。</li>
+<li><code>H</code> 是分片后的本地 head 数。Llama 示例在 TP 足够大、KV heads 少于 TP 时会复制 KV heads，采用 <code>max(1, total_num_kv_heads // tp_size)</code>，不能无条件使用整模型 head 数再除任意 TP。见 llama.py:142。</li>
+<li><code>AttentionSpec.page_size_bytes</code> 还会计入 per-token-head scales：K/V 各一个 FP32 scale，共 <code>2 × B × H × 4</code> 字节；<code>page_size_padded</code> 可继续扩大页。见 kv_cache_interface.py:152。</li>
+<li>MLA 缓存与普通独立 K/V 的形式不同，不能总乘 2；该版本还区分 <code>storage_block_size</code> 与逻辑 <code>block_size</code>。见 MLAAttentionSpec:349。</li>
+<li>Full attention 的单请求最大需求为 <code>ceil(max_model_len / B) × page_size_bytes</code>；启用 context parallel 时需先按其实现调整本地保存长度。见 max_memory_usage_bytes:210。</li>
 </ul>
 <h2 id="4-从模型规格到实际-cuda-tensor-的链条">4. 从模型规格到实际 CUDA tensor 的链条</h2>
 <h3 id="代码摘录-2attention-层返回规格">代码摘录 2：Attention 层返回规格</h3>
-<p>来源 <a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/model_executor/layers/attention/attention.py:575">attention.py:575</a>，第 575–582 行：</p>
+<p>来源 attention.py:575，第 575–582 行：</p>
 <div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none;"><code class="language-python" data-lang="python"><span style="display:flex;"><span><span style="color:#66d9ef">return</span> FullAttentionSpec(
 </span></span><span style="display:flex;"><span>    block_size<span style="color:#f92672">=</span>block_size,
 </span></span><span style="display:flex;"><span>    num_kv_heads<span style="color:#f92672">=</span>self<span style="color:#f92672">.</span>num_kv_heads,
@@ -1499,11 +1499,11 @@ N_{blocks}=\left\lfloor\frac{M_{available}}{P_{pool}}\right\rfloor
 </span></span><span style="display:flex;"><span>    dtype<span style="color:#f92672">=</span>self<span style="color:#f92672">.</span>kv_cache_torch_dtype,
 </span></span><span style="display:flex;"><span>    kv_quant_mode<span style="color:#f92672">=</span>quant_mode,
 </span></span><span style="display:flex;"><span>)
-</span></span></code></pre></div><p>Runner 从 static forward context 枚举 attention 模块并调用此接口，得到 <code>dict[layer_name, KVCacheSpec]</code>。跨层共享 KV 的 follower 会跳过独立 spec，避免重复预算；见 <a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/worker/gpu_model_runner.py:7088">gpu_model_runner.py:7088</a>。</p>
-<p>Engine 依次收集规格、询问各 worker 可用内存、生成配置、初始化 worker。对应 <a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/engine/core.py:232">engine/core.py:232</a>。GPU worker 默认运行 profile，把权重、activation 峰值、非 Torch 开销及可选 CUDA graph 预算从 requested memory 中扣除；也支持显式 <code>kv_cache_memory_bytes</code>。见 <a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/worker/gpu_worker.py:354">gpu_worker.py:354</a>、<a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/worker/gpu_worker.py:443">预算计算:443</a>。</p>
-<p>跨 worker 的配置先全局分组，再按 PP 各阶段持有的层投影，最后将所有 worker 的 <code>num_blocks</code> 收敛到最小值，并同比缩小 tensor 分配。这样同一个中心调度器发出的 block ID 在所有 worker 上都有效。见 <a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/core/kv_cache_utils.py:1922">get_kv_cache_configs:1922</a>、<a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/core/kv_cache_utils.py:2035">取最小块数:2035</a>。</p>
+</span></span></code></pre></div><p>Runner 从 static forward context 枚举 attention 模块并调用此接口，得到 <code>dict[layer_name, KVCacheSpec]</code>。跨层共享 KV 的 follower 会跳过独立 spec，避免重复预算；见 gpu_model_runner.py:7088。</p>
+<p>Engine 依次收集规格、询问各 worker 可用内存、生成配置、初始化 worker。对应 engine/core.py:232。GPU worker 默认运行 profile，把权重、activation 峰值、非 Torch 开销及可选 CUDA graph 预算从 requested memory 中扣除；也支持显式 <code>kv_cache_memory_bytes</code>。见 gpu_worker.py:354、预算计算:443。</p>
+<p>跨 worker 的配置先全局分组，再按 PP 各阶段持有的层投影，最后将所有 worker 的 <code>num_blocks</code> 收敛到最小值，并同比缩小 tensor 分配。这样同一个中心调度器发出的 block ID 在所有 worker 上都有效。见 get_kv_cache_configs:1922、取最小块数:2035。</p>
 <h3 id="代码摘录-3真正分配底层设备内存">代码摘录 3：真正分配底层设备内存</h3>
-<p>来源 <a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/worker/gpu_model_runner.py:6680">gpu_model_runner.py:6680</a>，第 6680–6686 行：</p>
+<p>来源 gpu_model_runner.py:6680，第 6680–6686 行：</p>
 <div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none;"><code class="language-python" data-lang="python"><span style="display:flex;"><span>kv_cache_raw_tensors: dict[str, torch<span style="color:#f92672">.</span>Tensor] <span style="color:#f92672">=</span> {}
 </span></span><span style="display:flex;"><span><span style="color:#66d9ef">for</span> kv_cache_tensor <span style="color:#f92672">in</span> kv_cache_config<span style="color:#f92672">.</span>kv_cache_tensors:
 </span></span><span style="display:flex;"><span>    tensor <span style="color:#f92672">=</span> torch<span style="color:#f92672">.</span>zeros(
@@ -1511,9 +1511,9 @@ N_{blocks}=\left\lfloor\frac{M_{available}}{P_{pool}}\right\rfloor
 </span></span><span style="display:flex;"><span>    )
 </span></span><span style="display:flex;"><span>    <span style="color:#66d9ef">for</span> layer_name <span style="color:#f92672">in</span> kv_cache_tensor<span style="color:#f92672">.</span>shared_by:
 </span></span><span style="display:flex;"><span>        kv_cache_raw_tensors[layer_name] <span style="color:#f92672">=</span> tensor
-</span></span></code></pre></div><p>这里的 <code>int8</code> 表示先按字节分配，不意味着模型 KV 被量化成 INT8。随后 runner 使用 spec dtype 和后端 shape/stride 创建 view，普通无 padding 分支使用 <code>view</code> 与 <code>permute</code>，而非把每个请求的 KV 再复制一份。见 <a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/worker/gpu_model_runner.py:6736">reshape:6736</a>、<a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/worker/gpu_model_runner.py:6798">view/permute:6798</a>。</p>
+</span></span></code></pre></div><p>这里的 <code>int8</code> 表示先按字节分配，不意味着模型 KV 被量化成 INT8。随后 runner 使用 spec dtype 和后端 shape/stride 创建 view，普通无 padding 分支使用 <code>view</code> 与 <code>permute</code>，而非把每个请求的 KV 再复制一份。见 reshape:6736、view/permute:6798。</p>
 <h3 id="代码摘录-4将分配结果绑定到-attention-层">代码摘录 4：将分配结果绑定到 attention 层</h3>
-<p><code>GPUModelRunner</code> 在第 6916 行调用 <code>bind_kv_cache</code>；实际赋值来自 <a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/worker/utils.py:511">worker/utils.py:511</a>，第 511–513 行：</p>
+<p><code>GPUModelRunner</code> 在第 6916 行调用 <code>bind_kv_cache</code>；实际赋值来自 worker/utils.py:511，第 511–513 行：</p>
 <div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none;"><code class="language-python" data-lang="python"><span style="display:flex;"><span><span style="color:#75715e"># Bind kv_caches to forward context</span>
 </span></span><span style="display:flex;"><span><span style="color:#66d9ef">for</span> layer_name, kv_cache <span style="color:#f92672">in</span> kv_caches<span style="color:#f92672">.</span>items():
 </span></span><span style="display:flex;"><span>    forward_context[layer_name]<span style="color:#f92672">.</span>kv_cache <span style="color:#f92672">=</span> kv_cache
@@ -1535,7 +1535,7 @@ N_{blocks}=\left\lfloor\frac{M_{available}}{P_{pool}}\right\rfloor
     H --&gt; K[&#34;CUDA KV 写入与 attention&#34;]
     J --&gt; K
 </pre>
-<p>注：这是通用 GPU 分配路径的概念图。源码还存在跨层连续分配、KV connector 优化等分支，见 <a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/worker/gpu_model_runner.py:6869">initialize_kv_cache_tensors:6869</a>。</p>
+<p>注：这是通用 GPU 分配路径的概念图。源码还存在跨层连续分配、KV connector 优化等分支，见 initialize_kv_cache_tensors:6869。</p>
 <h2 id="5-gpu-后端并不是一种固定物理布局">5. GPU 后端并不是一种固定物理布局</h2>
 <h3 id="代码摘录-5相同语义需求flashattention-与-flashinfer-使用不同-shape">代码摘录 5：相同语义需求，FlashAttention 与 FlashInfer 使用不同 shape</h3>
 <p>下列两条 <code>return</code> 分别为原始代码；注释用于注明来源，并非把两个文件误拼为一个函数。</p>
@@ -1544,7 +1544,7 @@ N_{blocks}=\left\lfloor\frac{M_{available}}{P_{pool}}\right\rfloor
 </span></span><span style="display:flex;"><span>
 </span></span><span style="display:flex;"><span><span style="color:#75715e"># FlashInferBackend.get_kv_cache_shape, flashinfer.py:367</span>
 </span></span><span style="display:flex;"><span><span style="color:#66d9ef">return</span> (num_blocks, <span style="color:#ae81ff">2</span>, block_size, num_kv_heads, head_size)
-</span></span></code></pre></div><p>来源 <a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/attention/backends/flash_attn.py:141">flash_attn.py:141</a>、<a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/attention/backends/flashinfer.py:356">flashinfer.py:356</a>。FlashAttention 这里要求 block size 是 16 的倍数；FlashInfer 的 NVFP4 分支还会调整末维。</p>
+</span></span></code></pre></div><p>来源 flash_attn.py:141、flashinfer.py:356。FlashAttention 这里要求 block size 是 16 的倍数；FlashInfer 的 NVFP4 分支还会调整末维。</p>
 <p>两种后端都有 <code>get_kv_cache_stride_order()</code>，可根据 NHD/HND 排列数据。这里 <code>N</code> 表示块内 token 轴、<code>H</code> 表示 KV head 轴、<code>D</code> 表示 head 维度；为避免与 <code>num_blocks</code> 混淆，下表将块数记为 <code>P</code>。</p>
 <table>
   <thead>
@@ -1570,7 +1570,7 @@ N_{blocks}=\left\lfloor\frac{M_{available}}{P_{pool}}\right\rfloor
       </tr>
   </tbody>
 </table>
-<p>来源 <a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/attention/backends/flash_attn.py:153">FlashAttention stride:153</a>、<a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/attention/backends/flashinfer.py:370">FlashInfer stride:370</a>。</p>
+<p>来源 FlashAttention stride:153、FlashInfer stride:370。</p>
 <p>Runner 先按物理轴顺序 reshape，再用逆置换还原语义 shape，因此<strong>看到相同 <code>tensor.shape</code> 不代表内存布局相同</strong>；还要看 stride。例如 FlashAttention 取 <code>P=10,B=16,H=8,D=128</code>，以元素为单位的语义 view stride 可演算为：</p>
 <table>
   <thead>
@@ -1593,7 +1593,7 @@ N_{blocks}=\left\lfloor\frac{M_{available}}{P_{pool}}\right\rfloor
       </tr>
   </tbody>
 </table>
-<p>这一演算只覆盖无额外 padding 的常规布局。<code>page_size_padded</code> 的 strided-view 分支在源码中还有“物理首维必须是 block index”的假设，不能把它泛化成任意 backend 的任意 padding 都受支持；见 <a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/worker/gpu_model_runner.py:6780">gpu_model_runner.py:6780</a>。</p>
+<p>这一演算只覆盖无额外 padding 的常规布局。<code>page_size_padded</code> 的 strided-view 分支在源码中还有“物理首维必须是 block index”的假设，不能把它泛化成任意 backend 的任意 padding 都受支持；见 gpu_model_runner.py:6780。</p>
 <h2 id="6-block-table-与-slot-mapping读历史-kv-与写新-kv">6. Block table 与 slot mapping：读历史 KV 与写新 KV</h2>
 <p>在不启用 context parallel 的普通情形，令 <code>p</code> 为请求内的 token position：</p>
 \[
@@ -1605,7 +1605,7 @@ slot=b\times B+(p\bmod B)
 <li>这些索引随调度变化，不存放在 <code>KVCacheSpec</code> 中。</li>
 </ul>
 <h3 id="代码摘录-6gpu-上计算槽位">代码摘录 6：GPU 上计算槽位</h3>
-<p>来源 <a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/worker/block_table.py:378">block_table.py:378</a>，第 378–380 行：</p>
+<p>来源 block_table.py:378，第 378–380 行：</p>
 <div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none;"><code class="language-python" data-lang="python"><span style="display:flex;"><span>slot_ids <span style="color:#f92672">=</span> block_numbers <span style="color:#f92672">*</span> block_size <span style="color:#f92672">+</span> local_block_offsets
 </span></span><span style="display:flex;"><span>slot_ids <span style="color:#f92672">=</span> tl<span style="color:#f92672">.</span>where(is_local, slot_ids, PAD_ID)
 </span></span><span style="display:flex;"><span>tl<span style="color:#f92672">.</span>store(slot_mapping_ptr <span style="color:#f92672">+</span> offsets, slot_ids, mask<span style="color:#f92672">=</span>mask)
@@ -1683,7 +1683,7 @@ slot=b\times B+(p\bmod B)
     N[&#34;本轮 position 16 的新 KV&#34;] --&gt;|&#34;slot_mapping = 32&#34;| P2
 </pre>
 <h3 id="代码摘录-7按-slot_mapping-写实际-kv">代码摘录 7：按 slot_mapping 写实际 KV</h3>
-<p>来源 <a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/attention/backends/flash_attn.py:887">flash_attn.py:887</a>，第 887–896 行。此前第 878 行通过 <code>kv_cache.unbind(0)</code> 取得 K/V tensor view。</p>
+<p>来源 flash_attn.py:887，第 887–896 行。此前第 878 行通过 <code>kv_cache.unbind(0)</code> 取得 K/V tensor view。</p>
 <div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none;"><code class="language-python" data-lang="python"><span style="display:flex;"><span>reshape_and_cache_flash(
 </span></span><span style="display:flex;"><span>    key,
 </span></span><span style="display:flex;"><span>    value,
@@ -1694,25 +1694,25 @@ slot=b\times B+(p\bmod B)
 </span></span><span style="display:flex;"><span>    layer<span style="color:#f92672">.</span>_k_scale,
 </span></span><span style="display:flex;"><span>    layer<span style="color:#f92672">.</span>_v_scale,
 </span></span><span style="display:flex;"><span>)
-</span></span></code></pre></div><p>这里才是新 token 的 K/V 真正写入已分配缓存的动作。attention 读取阶段则将 <code>attn_metadata.block_table</code> 传给相应后端调用，见 <a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/attention/backends/flash_attn.py:850">flash_attn.py:850</a>。</p>
+</span></span></code></pre></div><p>这里才是新 token 的 K/V 真正写入已分配缓存的动作。attention 读取阶段则将 <code>attn_metadata.block_table</code> 传给相应后端调用，见 flash_attn.py:850。</p>
 <h2 id="7-调度器-block-与-kernel-block-可以不同">7. 调度器 block 与 kernel block 可以不同</h2>
 <p>管理器希望按较大单位分配以满足容量与分组要求，attention kernel 可能只支持较小单位。当前 GPU runner 显式支持把前者拆成后者，而不是要求两者恒等。</p>
 <p>例如：管理器 <code>Balloc=256</code>，kernel <code>Bkernel=64</code>，一块分成 4 个 kernel blocks。管理器的 <code>block_id=7</code> 变为 kernel block IDs <code>[28,29,30,31]</code>。</p>
 <h3 id="代码摘录-8调度器块号到-kernel-块号">代码摘录 8：调度器块号到 kernel 块号</h3>
-<p>来源 <a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/worker/block_table.py:196">block_table.py:196</a>，第 196–201 行：</p>
+<p>来源 block_table.py:196，第 196–201 行：</p>
 <div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none;"><code class="language-python" data-lang="python"><span style="display:flex;"><span>kernel_block_ids <span style="color:#f92672">=</span> (
 </span></span><span style="display:flex;"><span>    kv_manager_block_ids<span style="color:#f92672">.</span>reshape(<span style="color:#f92672">-</span><span style="color:#ae81ff">1</span>, <span style="color:#ae81ff">1</span>) <span style="color:#f92672">*</span> blocks_per_kv_block
 </span></span><span style="display:flex;"><span>    <span style="color:#f92672">+</span> kernel_block_arange
 </span></span><span style="display:flex;"><span>)
 </span></span><span style="display:flex;"><span>
 </span></span><span style="display:flex;"><span><span style="color:#66d9ef">return</span> kernel_block_ids<span style="color:#f92672">.</span>reshape(<span style="color:#f92672">-</span><span style="color:#ae81ff">1</span>)
-</span></span></code></pre></div><p><code>BlockTable</code> 要求管理器 block size 能被 kernel block size 整除；实际传给 kernel 的 table 长度随拆分扩大。见 <a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/worker/block_table.py:47">BlockTable 初始化:47</a>。Runner 同步扩大 kernel <code>num_blocks</code>、缩小每个 kernel block 的 token 维度，保持总容量不变；见 <a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/worker/gpu_model_runner.py:6741">gpu_model_runner.py:6741</a>、<a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/worker/gpu_model_runner.py:6972">说明示例:6972</a>。</p>
+</span></span></code></pre></div><p><code>BlockTable</code> 要求管理器 block size 能被 kernel block size 整除；实际传给 kernel 的 table 长度随拆分扩大。见 BlockTable 初始化:47。Runner 同步扩大 kernel <code>num_blocks</code>、缩小每个 kernel block 的 token 维度，保持总容量不变；见 gpu_model_runner.py:6741、说明示例:6972。</p>
 <p>因此对比 Houmo 的编译 tile、存储块或输入 token 对齐时，应该先说明它对齐的是“调度器分配单位”还是“kernel 计算/存储单位”。名称同为 block 不等于单位相同。</p>
 <h2 id="8-prefix-cache共享的是已有结果与块引用">8. Prefix cache：共享的是已有结果与块引用</h2>
-<p>CPU 的 <code>KVCacheManager</code> 通过 coordinator 管理各缓存组，各组有对应的 <code>SingleTypeKVCacheManager</code>，这些 manager 共用一个 <code>BlockPool</code>。见 <a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/core/kv_cache_coordinator.py:50">kv_cache_coordinator.py:50</a>。</p>
+<p>CPU 的 <code>KVCacheManager</code> 通过 coordinator 管理各缓存组，各组有对应的 <code>SingleTypeKVCacheManager</code>，这些 manager 共用一个 <code>BlockPool</code>。见 kv_cache_coordinator.py:50。</p>
 <p>池管理 <code>block_id</code>、<code>ref_cnt</code>、块 hash 和 free list。开启 prefix caching 后，一个引用数为 0 的块仍可以保留已算前缀内容，并留在 free queue 中等待复用或被淘汰；“空闲可重新分配”不等于“物理数据已经清零”。</p>
 <h3 id="代码摘录-9前缀-hash-包含父块内容">代码摘录 9：前缀 hash 包含父块内容</h3>
-<p>来源 <a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/core/kv_cache_utils.py:560">kv_cache_utils.py:560</a>，第 560–566 行：</p>
+<p>来源 kv_cache_utils.py:560，第 560–566 行：</p>
 <div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none;"><code class="language-python" data-lang="python"><span style="display:flex;"><span><span style="color:#66d9ef">if</span> <span style="color:#f92672">not</span> parent_block_hash:
 </span></span><span style="display:flex;"><span>    parent_block_hash <span style="color:#f92672">=</span> NONE_HASH
 </span></span><span style="display:flex;"><span>
@@ -1720,25 +1720,25 @@ slot=b\times B+(p\bmod B)
 </span></span><span style="display:flex;"><span><span style="color:#66d9ef">return</span> BlockHash(
 </span></span><span style="display:flex;"><span>    hash_function((parent_block_hash, curr_block_token_ids_tuple, extra_keys))
 </span></span><span style="display:flex;"><span>)
-</span></span></code></pre></div><p>父 hash 使“同一块 token 但前面的上下文不同”不会被当成同一个前缀结果。<code>extra_keys</code> 可含 LoRA、多模态标识、首块 cache salt、prompt embeddings 的信息；见 <a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/core/kv_cache_utils.py:501">extra keys:501</a>。实际索引还附带 group ID，避免不同缓存组误用相同 token hash；见 <a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/core/kv_cache_utils.py:53">make_block_hash_with_group_id:53</a>。</p>
+</span></span></code></pre></div><p>父 hash 使“同一块 token 但前面的上下文不同”不会被当成同一个前缀结果。<code>extra_keys</code> 可含 LoRA、多模态标识、首块 cache salt、prompt embeddings 的信息；见 extra keys:501。实际索引还附带 group ID，避免不同缓存组误用相同 token hash；见 make_block_hash_with_group_id:53。</p>
 <p>举例：A 已计算完整的首 16 tokens，其首块是物理块 7；B 有同样前缀且 hash 所需条件相同，B 可以让自己的首个 block-table 项也指向 7。两者共享同一份已算 KV，只增加引用数，不复制 tensor 内容。后续不同 token 则进入各自的块。实际命中还受配置开关、跳过前缀读取标志与 attention 类型影响。</p>
 <h3 id="代码摘录-10前缀命中时增加引用数">代码摘录 10：前缀命中时增加引用数</h3>
-<p>来源 <a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/core/block_pool.py:399">block_pool.py:399</a>，第 399–404 行：</p>
+<p>来源 block_pool.py:399，第 399–404 行：</p>
 <div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none;"><code class="language-python" data-lang="python"><span style="display:flex;"><span><span style="color:#66d9ef">for</span> block <span style="color:#f92672">in</span> blocks:
 </span></span><span style="display:flex;"><span>    <span style="color:#75715e"># ref_cnt=0 means this block is in the free list (i.e. eviction</span>
 </span></span><span style="display:flex;"><span>    <span style="color:#75715e"># candidate), so remove it.</span>
 </span></span><span style="display:flex;"><span>    <span style="color:#66d9ef">if</span> block<span style="color:#f92672">.</span>ref_cnt <span style="color:#f92672">==</span> <span style="color:#ae81ff">0</span> <span style="color:#f92672">and</span> <span style="color:#f92672">not</span> block<span style="color:#f92672">.</span>is_null:
 </span></span><span style="display:flex;"><span>        self<span style="color:#f92672">.</span>free_block_queue<span style="color:#f92672">.</span>remove(block)
 </span></span><span style="display:flex;"><span>    block<span style="color:#f92672">.</span>ref_cnt <span style="color:#f92672">+=</span> <span style="color:#ae81ff">1</span>
-</span></span></code></pre></div><p>只缓存完整块：<code>num_full_blocks = num_tokens // block_size</code>，见 <a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/core/single_type_kv_cache_manager.py:277">single_type_kv_cache_manager.py:277</a>。释放请求时减少引用计数，只有计数归零的块才回 free queue；见 <a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/core/block_pool.py:408">block_pool.py:408</a>。默认倒序释放请求尾部块，让尾部更早进入淘汰队列；见 <a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/core/single_type_kv_cache_manager.py:303">single_type_kv_cache_manager.py:303</a>。</p>
-<p>本版本还限制最大前缀命中长度为 <code>request.num_tokens - 1</code>，需要重算末尾 token 取得 logits；因块对齐限制，可能重算整个末尾块。不能说“全部 token 命中就完全跳过前向”。见 <a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/core/kv_cache_manager.py:213">kv_cache_manager.py:213</a>。</p>
+</span></span></code></pre></div><p>只缓存完整块：<code>num_full_blocks = num_tokens // block_size</code>，见 single_type_kv_cache_manager.py:277。释放请求时减少引用计数，只有计数归零的块才回 free queue；见 block_pool.py:408。默认倒序释放请求尾部块，让尾部更早进入淘汰队列；见 single_type_kv_cache_manager.py:303。</p>
+<p>本版本还限制最大前缀命中长度为 <code>request.num_tokens - 1</code>，需要重算末尾 token 取得 logits；因块对齐限制，可能重算整个末尾块。不能说“全部 token 命中就完全跳过前向”。见 kv_cache_manager.py:213。</p>
 <h2 id="9-hybrid分组主要服务不同缓存保留规则">9. Hybrid：分组主要服务不同缓存保留规则</h2>
-<p>Full attention 需要历史 KV；sliding-window attention 只需要窗口内 KV。两种层即使单页字节数相同，也不应该强制使用完全相同的块保留策略。GPU V1 为组选择相应 manager，并在分配新 token 之前释放已滑出窗口的块。见 <a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/core/single_type_kv_cache_manager.py:1142">spec 到 manager 映射:1142</a>、<a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/core/kv_cache_manager.py:366">释放窗口外块:366</a>。</p>
+<p>Full attention 需要历史 KV；sliding-window attention 只需要窗口内 KV。两种层即使单页字节数相同，也不应该强制使用完全相同的块保留策略。GPU V1 为组选择相应 manager，并在分配新 token 之前释放已滑出窗口的块。见 spec 到 manager 映射:1142、释放窗口外块:366。</p>
 <p>三个情况必须区分：</p>
 <ol>
 <li><strong>所有层同一规格</strong>：常见 Full attention 模型，一个 group、一个共享的请求 block table，各层存放自己的 KV。</li>
-<li><strong>同一保留规则，层容量不同</strong>：可构成 <code>UniformTypeKVCacheSpecs</code>；其 <code>page_size_bytes</code> 是组内各层页容量之和。每层 tensor 按自己的页字节数分配。见 <a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/kv_cache_interface.py:647">UniformTypeKVCacheSpecs:647</a>、<a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/core/kv_cache_utils.py:1256">相应分配:1256</a>。</li>
-<li><strong>不同保留规则的普通 hybrid 路径</strong>：按兼容规格分组，统一管理单位的物理容量，并把层集合拆成适当组宽，必要时留 padding。较小页可以通过增大 <code>block_size</code> 来统一，但要求页容量满足实现的整除关系；见 <a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/core/kv_cache_utils.py:1007">unify_kv_cache_spec_page_size:1007</a>、<a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/core/kv_cache_utils.py:1613">get_kv_cache_groups:1613</a>。本地版本还有模型专用分组分支，不应只凭旧注释将“所有层每页必须相同”当作全局要求。</li>
+<li><strong>同一保留规则，层容量不同</strong>：可构成 <code>UniformTypeKVCacheSpecs</code>；其 <code>page_size_bytes</code> 是组内各层页容量之和。每层 tensor 按自己的页字节数分配。见 UniformTypeKVCacheSpecs:647、相应分配:1256。</li>
+<li><strong>不同保留规则的普通 hybrid 路径</strong>：按兼容规格分组，统一管理单位的物理容量，并把层集合拆成适当组宽，必要时留 padding。较小页可以通过增大 <code>block_size</code> 来统一，但要求页容量满足实现的整除关系；见 unify_kv_cache_spec_page_size:1007、get_kv_cache_groups:1613。本地版本还有模型专用分组分支，不应只凭旧注释将“所有层每页必须相同”当作全局要求。</li>
 </ol>
 <p>一个与源码说明一致的普通 hybrid 小例子：两层 Full <code>F0,F1</code>，三层 Sliding <code>S0,S1,S2</code>，组宽取 2，则分为：</p>
 <table>
@@ -1767,7 +1767,7 @@ slot=b\times B+(p\bmod B)
       </tr>
   </tbody>
 </table>
-<p>对应只需要两条物理 tensor 池：池 0 被 <code>F0,S0,S1</code> 使用，池 1 被 <code>F1,S2</code> 使用。池中同一 block ID 的位置属于一个分配单元；不同组在同时持有 KV 时使用不同 block ID，<strong>不是多个层互相覆盖同一份 KV</strong>。源码说明见 <a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/core/kv_cache_utils.py:1284">kv_cache_utils.py:1284</a>。</p>
+<p>对应只需要两条物理 tensor 池：池 0 被 <code>F0,S0,S1</code> 使用，池 1 被 <code>F1,S2</code> 使用。池中同一 block ID 的位置属于一个分配单元；不同组在同时持有 KV 时使用不同 block ID，<strong>不是多个层互相覆盖同一份 KV</strong>。源码说明见 kv_cache_utils.py:1284。</p>
 <h3 id="图例候选-c同组共用块号跨组共用底层池的不同页">图例候选 C：同组共用块号，跨组共用底层池的不同页</h3>
 
 <pre class="mermaid">flowchart LR
@@ -1791,7 +1791,7 @@ slot=b\times B+(p\bmod B)
     G2 --&gt; P09
     G2 -.-&gt; P19
 </pre>
-<p>这是存储共享方式的示意图，不是实际请求快照。若使用 <code>disable_hybrid_kv_cache_manager</code>，部分 local/sliding 层在分配上可按 Full attention 管理，计算仍保留 sliding/window 语义。这样实现简单，但不能按释放窗口外块的方式获得同样的容量节省；见 <a href="/home/daniel/code/houmo/houmo-vllm-18f6bf5/vllm/v1/kv_cache_interface.py:187">FullAttentionSpec 类注释:187</a>。</p>
+<p>这是存储共享方式的示意图，不是实际请求快照。若使用 <code>disable_hybrid_kv_cache_manager</code>，部分 local/sliding 层在分配上可按 Full attention 管理，计算仍保留 sliding/window 语义。这样实现简单，但不能按释放窗口外块的方式获得同样的容量节省；见 FullAttentionSpec 类注释:187。</p>
 <h2 id="10-对比-houmo-时可直接使用的检查项">10. 对比 Houmo 时可直接使用的检查项</h2>
 <p>比较的是闭环，而非类名：</p>
 <table>

@@ -411,7 +411,7 @@
         <g class="edge-group" data-flows="build,interactive">
           <path class="edge-path is-dashed" d="M 695 294 L 695 328 L 1076 328 L 1076 616 L 1054 616" marker-end="url(#arrow)"/>
           <rect class="edge-pill" x="712" y="318" width="144" height="20"/>
-          <text class="edge-text" x="784" y="328">GetRemote (豆瓣 / OG)</text>
+          <text class="edge-text" x="784" y="328">GetRemote (OG / 源码)</text>
         </g>
 
         <!-- Publish -> GitHub Pages -->
@@ -481,7 +481,7 @@
           <text class="node-desc" x="98" y="102">content/ · docs/ (/docs/)</text>
         </g>
 
-        <g class="node" data-id="assets" data-flows="build,worklog,interactive" data-info="静态与管道资源：含 assets/ (goods.json, leetcode.toml, param-tree)、static/ (worklog.json, diagrams) 与 leetcode/solutions/。">
+        <g class="node" data-id="assets" data-flows="build,worklog,interactive" data-info="Hugo 从 assets/ 读取豆瓣清单与封面、好物和题解配置。static/ 存放每日记录和交互图，leetcode/solutions/ 存放题解源码。">
           <rect class="node-card" x="303" y="54" width="238" height="72" fill="var(--card-local-bg)" stroke="var(--card-local-bd)"/>
           <rect x="315" y="68" width="40" height="40" rx="10" fill="var(--icon-local-bg)"/>
           <!-- Package / Layers icon -->
@@ -520,18 +520,18 @@
         </g>
 
         <!-- CI/CD ZONE CARDS (4 cards, y=220, h=72) -->
-        <g class="node" data-id="trigger" data-flows="build,music,worklog,interactive" data-info="GitHub Actions 触发器：支持 push main、每日 UTC 19:00（北京时间 03:00）定时重建以及 workflow_dispatch 手动触发。">
+        <g class="node" data-id="trigger" data-flows="build,music,worklog,interactive" data-info="GitHub Actions 先运行脚本测试。PR 只做测试、构建和产物检查。推送到 main、每日 UTC 19:00 定时重建和手动运行时，检查通过后才发布。">
           <rect class="node-card" x="36" y="220" width="238" height="72" fill="var(--card-ci-bg)" stroke="var(--card-ci-bd)"/>
           <rect x="48" y="234" width="40" height="40" rx="10" fill="var(--icon-ci-bg)"/>
           <!-- Zap icon -->
           <g transform="translate(56, 242)" stroke="var(--icon-ci-fg)" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round">
             <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
           </g>
-          <text class="node-title" x="98" y="250">CI 触发器</text>
-          <text class="node-desc" x="98" y="268">push · cron 19:00 UTC</text>
+          <text class="node-title" x="98" y="250">触发与测试</text>
+          <text class="node-desc" x="98" y="268">PR · push · 定时 · 手动</text>
         </g>
 
-        <g class="node" data-id="musicpre" data-flows="build,music" data-info="音乐元数据预处理：prepare-music-metadata.mjs 仅拉取 OSS 音频前 2 MiB 头部解析 ID3/FLAC 封面和歌词至 assets/generated/music/。">
+        <g class="node" data-id="musicpre" data-flows="build,music" data-info="私有仓库的发布任务同步豆瓣公开观影和阅读记录，页面只展示标题、详情链接、综合评分和封面缩略图。使用 OSS 时，音乐脚本读取音频前 2 MiB 提取封面与歌词。">
           <rect class="node-card" x="306" y="220" width="238" height="72" fill="var(--card-ci-bg)" stroke="var(--card-ci-bd)"/>
           <rect x="318" y="234" width="40" height="40" rx="10" fill="var(--icon-ci-bg)"/>
           <!-- Music icon -->
@@ -540,8 +540,8 @@
             <circle cx="6" cy="18" r="3"/>
             <circle cx="18" cy="16" r="3"/>
           </g>
-          <text class="node-title" x="368" y="250">音乐元数据提取</text>
-          <text class="node-desc" x="368" y="268">prepare-music-metadata.mjs</text>
+          <text class="node-title" x="368" y="250">发布前数据准备</text>
+          <text class="node-desc" x="368" y="268">豆瓣观影与阅读 · OSS 音乐</text>
         </g>
 
         <g class="node" data-id="hugobuild" data-flows="build,music,worklog,interactive" data-info="Hugo Extended 0.161.1 + Dart Sass：编译 Markdown、Render Hooks、短代码，生成 index.json、引用索引与代码高亮预览 JSON。">
@@ -560,7 +560,7 @@
           <text class="node-desc" x="638" y="268">hugo --minify · Dart Sass</text>
         </g>
 
-        <g class="node" data-id="publish" data-flows="build,music,worklog,interactive" data-info="静态产物发布：通过 SSH Deploy Key 将 public/ 与 .nojekyll 增量同步推送到公开仓库 1024daniel/1024daniel.github.io。">
+        <g class="node" data-id="publish" data-flows="build,music,worklog,interactive" data-info="检查站内链接、索引和发布文件。PR 到此结束，发布任务才使用 SSH Deploy Key 推送到公开仓库 1024daniel/1024daniel.github.io。">
           <rect class="node-card" x="846" y="220" width="238" height="72" fill="var(--card-ci-bg)" stroke="var(--card-ci-bd)"/>
           <rect x="858" y="234" width="40" height="40" rx="10" fill="var(--icon-ci-bg)"/>
           <!-- Rocket / Send icon -->
@@ -570,7 +570,7 @@
             <path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"/>
             <path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/>
           </g>
-          <text class="node-title" x="908" y="250">SSH Deploy 推送</text>
+          <text class="node-title" x="908" y="250">检查产物与发布</text>
           <text class="node-desc" x="908" y="268">rsync public/ + .nojekyll</text>
         </g>
 
@@ -640,7 +640,7 @@
           <text class="node-desc" x="686" y="549">search · oss-album · music · mermaid · code-preview · worklog</text>
         </g>
 
-        <g class="node" data-id="external" data-flows="build,interactive" data-info="第三方与外链服务：Giscus (GitHub Discussions 评论)、doumark 豆瓣 CSV、Memos/友圈、views 统计、jsDelivr 字体及 leetcode.cn GraphQL。">
+        <g class="node" data-id="external" data-flows="build,interactive" data-info="发布前同步豆瓣公开记录。其他外部服务包括 Giscus 评论、Memos 与友圈、访问统计、jsDelivr 字体及 leetcode.cn GraphQL。">
           <rect class="node-card" x="616" y="596" width="438" height="64" fill="var(--card-rt-bg)" stroke="var(--card-rt-bd)"/>
           <rect x="630" y="607" width="42" height="42" rx="11" fill="var(--icon-rt-bg)"/>
           <!-- Share / Network icon -->
@@ -652,7 +652,7 @@
             <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>
           </g>
           <text class="node-title" x="686" y="624">第三方与外链服务</text>
-          <text class="node-desc" x="686" y="643">Giscus · 豆瓣 CSV · Memos / 友圈 · jsDelivr · leetcode.cn</text>
+          <text class="node-desc" x="686" y="643">Giscus · 豆瓣 API · Memos / 友圈 · jsDelivr · leetcode.cn</text>
         </g>
       </svg>
     </div>
@@ -667,7 +667,7 @@
     (() => {
       const flowDescriptions = {
         all: ['全部全景', '展示本地开发、GitHub Actions 构建发布、阿里云 Serverless 媒体管线与浏览器运行时的完整关系。'],
-        build: ['构建发布流', '源码推送或每日定时触发 CI → 提取 OSS 音乐头部 → Hugo 聚合本地与远端数据 → SSH 推送至 GitHub Pages。'],
+        build: ['构建发布流', '脚本测试 → 发布前同步豆瓣并按需预处理音乐 → Hugo 构建 → 检查站内链接和发布文件 → 推送静态产物至 GitHub Pages。'],
         album: ['相册云同步', 'OSS 上传/删除触发 FC3 → 获取 RDS 咨询锁并 HEAD/ETag 增量解析 EXIF → 生成 manifests JSON 供浏览器直读。'],
         music: ['音乐播放流', '构建期仅通过 HTTP Range 拉取 OSS 音频前 2 MiB 提取封面与歌词；运行时浏览器直接流式播放 OSS 音频。'],
         worklog: ['每日记录流', '本地经 worklog-server.py 回环代理与 SHA-256 乐观锁原子写回 static/data/worklog.json；线上构建为只读页面。'],
