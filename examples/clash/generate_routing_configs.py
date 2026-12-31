@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate client profiles from routing.yaml; never connect to a subscription."""
+"""Generate client profiles and publish the default private set to Caddy."""
 
 import argparse
 import copy
@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 import tempfile
 from urllib.parse import urlsplit
@@ -1055,6 +1056,13 @@ def generate(source, platforms, lightsail_nodes=None, isp_node=None, us_isp_node
     return outputs
 
 
+def repository_root(directory):
+    root = directory.parent.parent.parent
+    if directory == root / "static/examples/clash" and (root / "hugo.toml").is_file():
+        return root
+    return None
+
+
 def generation_paths(directory, args):
     if args.public:
         if args.isp_node is not None or args.isp_us_node is not None:
@@ -1064,8 +1072,8 @@ def generation_paths(directory, args):
     node_path, isp_path, output_dir = args.lightsail_node, args.isp_node, args.output_dir
     us_path = args.isp_us_node
     subscription = None
-    root = directory.parent.parent.parent
-    if directory == root / "static/examples/clash" and (root / "hugo.toml").is_file():
+    root = repository_root(directory)
+    if root is not None:
         private = root / ".config/lightsail"
         # Preserve existing Lightsail/ISP defaults; do not add new private inputs
         # to a caller that already selects a custom source or primary node.
@@ -1106,9 +1114,8 @@ class DesktopUnavailable(RuntimeError):
 
 def apply_desktop_policy(source, action="apply"):
     directory = Path(__file__).resolve().parent
-    root = directory.parent.parent.parent
-    if (directory != root / "static/examples/clash" or not (root / "hugo.toml").is_file()
-            or not (root / "scripts/clash_policy/__init__.py").is_file()):
+    root = repository_root(directory)
+    if root is None or not (root / "scripts/clash_policy/__init__.py").is_file():
         raise DesktopUnavailable("需要完整仓库中的 scripts/clash_policy 模块")
     if "desktop-policy" not in source["clients"]["verge"]:
         raise DesktopUnavailable("请将源文件更新至包含 clients.verge.desktop-policy 的版本")
@@ -1135,10 +1142,20 @@ def apply_desktop_policy(source, action="apply"):
         raise RuntimeError("本机设置与源策略不一致")
 
 
+def publish_profiles(repo):
+    """Only use the publisher from this checkout, independent of the working directory."""
+    publisher = repo / ".agents/skills/deploy-clash-subscription/scripts/deploy.py"
+    if not publisher.is_file():
+        raise ConfigError("缺少 deploy-clash-subscription，请使用完整仓库")
+    print("正在核对并发布三端自用配置到 Lightsail-Tokyo…", flush=True)
+    subprocess.run([sys.executable, "-B", str(publisher), "publish"], cwd=repo, check=True)
+
+
 def main(argv=None):
     directory = Path(__file__).resolve().parent
+    repo = repository_root(directory)
     parser = argparse.ArgumentParser(
-        description="生成三端配置。仓库内默认使用私有节点，并对 Windows、WSL 或 macOS 应用本机防泄漏策略。",
+        description="仓库默认生成三端自用配置并发布到东京，在 Windows、WSL 或 macOS 上应用本机策略。",
         epilog="默认路径按脚本位置定位；命令行传入的相对路径按当前工作目录解析。单独下载脚本时默认生成无私有节点的配置。",
     )
     parser.add_argument("--source", type=Path, help="唯一源 YAML，默认脚本旁 routing.yaml；显式源不自动加载美国 ISP")
@@ -1154,10 +1171,22 @@ def main(argv=None):
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--apply", dest="apply", action="store_true", default=None,
                         help="生成 Verge 时应用本机 TUN 和 WebRTC 策略（仓库内默认启用，显式指定时要求支持该平台）")
-    action.add_argument("--no-apply", dest="apply", action="store_false", help="只生成配置，不更改本机设置")
+    action.add_argument("--no-apply", dest="apply", action="store_false", help="跳过本机策略，仍按发布选项处理订阅")
     action.add_argument("--check", action="store_true", help="只检查生成产物与源是否一致，不改文件或本机设置")
     action.add_argument("--check-policy", action="store_true", help="只检查本机 TUN 和 WebRTC 策略，不生成配置")
+    publication = parser.add_mutually_exclusive_group()
+    publication.add_argument("--publish", dest="publish", action="store_true", default=None,
+                             help="发布到已部署的东京订阅服务（仓库默认输入、输出和全部平台时自动启用）")
+    publication.add_argument("--no-publish", dest="publish", action="store_false",
+                             help="不发布订阅。只生成文件时同时加 --no-apply")
     args = parser.parse_args(argv)
+    # Evaluate the user's explicit choices before expanding default paths.
+    can_publish = (repo is not None and not args.public and args.platform == "all"
+                   and not args.check and not args.check_policy
+                   and all(path is None for path in (args.source, args.output_dir, args.lightsail_node,
+                                                      args.isp_node, args.isp_us_node)))
+    if args.publish and not can_publish:
+        parser.error("--publish 仅支持仓库内默认输入和输出的三端个人配置，不能用于检查、公开版或单端生成")
     if args.check_policy:
         if args.refresh_voice_ips or args.platform not in ("all", "verge"):
             parser.error("--check-policy 只检查桌面策略，不能与地址刷新或非桌面平台合用")
@@ -1223,9 +1252,16 @@ def main(argv=None):
             apply_desktop_policy(source)
         except DesktopUnavailable as error:
             print(f"配置已生成，未应用本机策略。{error}。", file=sys.stderr)
-            return int(args.apply is True)
+            if args.apply is True:
+                return 1
         except (ValueError, OSError, RuntimeError, ImportError) as error:
             print(f"配置已生成，本机策略应用未完成。{error}", file=sys.stderr)
+            return 1
+    if can_publish and args.publish is not False:
+        try:
+            publish_profiles(repo)
+        except (ConfigError, OSError, subprocess.CalledProcessError) as error:
+            print(f"本地配置已生成，订阅发布未完成。{error}。仅需本地配置可加 --no-publish。", file=sys.stderr)
             return 1
     return 0
 
