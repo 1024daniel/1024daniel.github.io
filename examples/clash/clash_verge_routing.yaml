@@ -1106,6 +1106,7 @@ rule-providers:
     behavior: domain
     payload:
     - +.nanocorechip.com
+    - +.ndcpp.com
   direct-ips:
     type: inline
     behavior: ipcidr

@@ -1202,6 +1202,9 @@ common:
       behavior: domain
       payload:
         - '+.nanocorechip.com'
+        # 抖音 / 飞书等字节系边缘网关域名（如 vc-gate-edge.ndcpp.com）；部分 GeoSite cn 库未收录，
+        # 被 sniffer 嗅探后会误走代理并经境外 DNS 解析。
+        - '+.ndcpp.com'
 
     # 私有配置从 node.yaml 自动追加 Lightsail 主机地址，避免换址或释放实例后留下旧规则。
     # 这里只填额外的直连目标。单个 IPv4 用 /32，单个 IPv6 用 /128。
