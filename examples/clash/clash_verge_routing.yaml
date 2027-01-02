@@ -1107,6 +1107,7 @@ rule-providers:
     payload:
     - +.nanocorechip.com
     - +.ndcpp.com
+    - +.topwd.top
   direct-ips:
     type: inline
     behavior: ipcidr
